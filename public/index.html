@@ -1,0 +1,1265 @@
+<!doctype html>
+<html lang="ja" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="title" content="Light-URL" />
+    <meta name="description" content="Light-URL — シンプルで高速、カスタマイズ可能なウェブプロキシ。" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#7c5cff" />
+    <meta name="light-url-settings-key" content="light-url:settings:v2" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Light-URL</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <style id="app-styles">
+      :root {
+        --accent: #7c5cff;
+        --accent-2: color-mix(in oklab, var(--accent) 45%, #4cc9f0);
+        --accent-soft: color-mix(in oklab, var(--accent) 18%, transparent);
+        --accent-strong: color-mix(in oklab, var(--accent) 80%, #ffffff);
+
+        --radius-sm: 10px;
+        --radius-md: 16px;
+        --radius-lg: 24px;
+        --radius-pill: 999px;
+
+        --font:
+          'Inter', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', 'Noto Sans JP', 'Yu Gothic UI', system-ui,
+          -apple-system, 'Segoe UI', sans-serif;
+        --font-mono: ui-monospace, 'SFMono-Regular', 'Cascadia Mono', Menlo, monospace;
+
+        --ease: cubic-bezier(0.22, 1, 0.36, 1);
+        --sheet-width: min(420px, 100vw);
+      }
+
+      :root[data-theme='dark'] {
+        --bg: #08090f;
+        --bg-elevated: #101220;
+        --surface: rgb(255 255 255 / 0.045);
+        --surface-strong: rgb(255 255 255 / 0.09);
+        --border: rgb(255 255 255 / 0.09);
+        --border-strong: rgb(255 255 255 / 0.16);
+        --text: #ecedf6;
+        --text-muted: #9aa1b8;
+        --shadow: 0 24px 60px rgb(0 0 0 / 0.55);
+        --aurora-opacity: 0.55;
+      }
+
+      :root[data-theme='light'] {
+        --bg: #f4f6fc;
+        --bg-elevated: #ffffff;
+        --surface: rgb(16 18 32 / 0.04);
+        --surface-strong: rgb(16 18 32 / 0.07);
+        --border: rgb(16 18 32 / 0.1);
+        --border-strong: rgb(16 18 32 / 0.18);
+        --text: #14161f;
+        --text-muted: #5b6172;
+        --shadow: 0 24px 60px rgb(20 22 40 / 0.14);
+        --aurora-opacity: 0.35;
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      * {
+        margin: 0;
+      }
+
+      html,
+      body {
+        height: 100%;
+      }
+
+      body {
+        font-family: var(--font);
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.6;
+        -webkit-font-smoothing: antialiased;
+        text-rendering: optimizeLegibility;
+        overflow-x: hidden;
+        transition:
+          background-color 0.4s var(--ease),
+          color 0.4s var(--ease);
+      }
+
+      body.sheet-open {
+        overflow: hidden;
+      }
+
+      img,
+      svg {
+        display: block;
+        max-width: 100%;
+      }
+
+      button,
+      input,
+      select,
+      textarea {
+        font: inherit;
+        color: inherit;
+      }
+
+      a {
+        color: var(--accent-strong);
+      }
+
+      :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+
+      .visually-hidden {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+        border: 0;
+      }
+
+      .skip-link {
+        position: absolute;
+        inset-inline-start: 1rem;
+        inset-block-start: -100px;
+        z-index: 100;
+        padding: 0.6rem 1rem;
+        border-radius: var(--radius-pill);
+        background: var(--accent);
+        color: #fff;
+        text-decoration: none;
+        transition: inset-block-start 0.2s var(--ease);
+      }
+
+      .skip-link:focus {
+        inset-block-start: 1rem;
+      }
+
+      .backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: -1;
+        overflow: hidden;
+        background: radial-gradient(120% 80% at 50% -10%, var(--accent-soft), transparent 60%), var(--bg);
+      }
+
+      .backdrop__image {
+        position: absolute;
+        inset: -5%;
+        background-size: cover;
+        background-position: center;
+        background-repeat: no-repeat;
+        opacity: 0;
+        transition: opacity 0.5s var(--ease);
+      }
+
+      :root[data-background='image'] .backdrop__image {
+        opacity: 1;
+      }
+
+      :root[data-background='image'] .backdrop::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: color-mix(in oklab, var(--bg) 55%, transparent);
+      }
+
+      .aurora {
+        position: absolute;
+        inset: 0;
+        opacity: var(--aurora-opacity);
+        transition: opacity 0.5s var(--ease);
+      }
+
+      :root[data-background='none'] .aurora,
+      :root[data-background='image'] .aurora {
+        opacity: 0;
+      }
+
+      .aurora__blob {
+        position: absolute;
+        width: 46vmax;
+        height: 46vmax;
+        border-radius: 50%;
+        filter: blur(90px);
+        will-change: transform;
+      }
+
+      .aurora__blob--1 {
+        inset-block-start: -12vmax;
+        inset-inline-start: -8vmax;
+        background: var(--accent);
+        animation: drift-1 26s ease-in-out infinite alternate;
+      }
+
+      .aurora__blob--2 {
+        inset-block-end: -18vmax;
+        inset-inline-end: -10vmax;
+        background: var(--accent-2);
+        animation: drift-2 32s ease-in-out infinite alternate;
+      }
+
+      .aurora__blob--3 {
+        inset-block-start: 30%;
+        inset-inline-start: 40%;
+        width: 30vmax;
+        height: 30vmax;
+        background: color-mix(in oklab, var(--accent) 55%, #ff5c8a);
+        animation: drift-3 38s ease-in-out infinite alternate;
+      }
+
+      @keyframes drift-1 {
+        to {
+          transform: translate3d(18vw, 12vh, 0) scale(1.15);
+        }
+      }
+
+      @keyframes drift-2 {
+        to {
+          transform: translate3d(-14vw, -10vh, 0) scale(1.2);
+        }
+      }
+
+      @keyframes drift-3 {
+        to {
+          transform: translate3d(-22vw, 16vh, 0) scale(0.85);
+        }
+      }
+
+      .topbar {
+        position: sticky;
+        inset-block-start: 0;
+        z-index: 10;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        padding: 1rem clamp(1rem, 4vw, 2.5rem);
+      }
+
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.65rem;
+        color: var(--text);
+        text-decoration: none;
+        font-weight: 650;
+        letter-spacing: -0.01em;
+      }
+
+      .brand__mark {
+        width: 30px;
+        height: 30px;
+        border-radius: 9px;
+        box-shadow: 0 6px 18px var(--accent-soft);
+      }
+
+      .brand__name {
+        font-size: 1.05rem;
+      }
+
+      .brand__name em {
+        font-style: normal;
+        color: var(--text-muted);
+      }
+
+      .topbar__actions {
+        display: flex;
+        gap: 0.5rem;
+      }
+
+      .icon-button {
+        display: inline-grid;
+        place-items: center;
+        width: 40px;
+        height: 40px;
+        border-radius: var(--radius-pill);
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--text-muted);
+        cursor: pointer;
+        backdrop-filter: blur(12px);
+        transition:
+          transform 0.2s var(--ease),
+          color 0.2s var(--ease),
+          border-color 0.2s var(--ease),
+          background-color 0.2s var(--ease);
+      }
+
+      .icon-button svg {
+        width: 20px;
+        height: 20px;
+        fill: currentColor;
+      }
+
+      .icon-button:hover {
+        color: var(--text);
+        border-color: var(--border-strong);
+        background: var(--surface-strong);
+        transform: translateY(-1px);
+      }
+
+      .icon-button:active {
+        transform: translateY(0) scale(0.96);
+      }
+
+      .hero {
+        min-height: calc(100svh - 140px);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 1.15rem;
+        padding: 2rem clamp(1rem, 5vw, 2.5rem) 4rem;
+        text-align: center;
+      }
+
+      .hero__title {
+        font-size: clamp(2.6rem, 9vw, 5rem);
+        line-height: 1.05;
+        font-weight: 700;
+        letter-spacing: -0.04em;
+        background: linear-gradient(120deg, var(--text) 25%, var(--accent) 60%, var(--accent-2));
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        animation: rise 0.7s var(--ease) both;
+      }
+
+      .hero__title span {
+        opacity: 0.55;
+      }
+
+      .hero__subtitle {
+        color: var(--text-muted);
+        font-size: clamp(0.95rem, 2.4vw, 1.05rem);
+        animation: rise 0.7s 0.08s var(--ease) both;
+      }
+
+      @keyframes rise {
+        from {
+          opacity: 0;
+          transform: translateY(14px);
+        }
+      }
+
+      .omnibox {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        width: min(680px, 100%);
+        padding: 0.45rem 0.45rem 0.45rem 1rem;
+        border-radius: var(--radius-pill);
+        border: 1px solid var(--border);
+        background: var(--surface);
+        backdrop-filter: blur(18px) saturate(140%);
+        box-shadow: var(--shadow);
+        transition:
+          border-color 0.25s var(--ease),
+          box-shadow 0.25s var(--ease);
+        animation: rise 0.7s 0.16s var(--ease) both;
+      }
+
+      .omnibox:focus-within {
+        border-color: color-mix(in oklab, var(--accent) 55%, transparent);
+        box-shadow:
+          var(--shadow),
+          0 0 0 4px color-mix(in oklab, var(--accent) 18%, transparent);
+      }
+
+      .omnibox__icon {
+        flex: none;
+        color: var(--text-muted);
+      }
+
+      .omnibox__icon svg {
+        width: 20px;
+        height: 20px;
+        fill: currentColor;
+      }
+
+      .omnibox__engine {
+        flex: none;
+        max-width: 132px;
+        padding: 0.45rem 0.4rem;
+        border: 0;
+        border-inline-end: 1px solid var(--border);
+        border-radius: 0;
+        background: transparent;
+        color: var(--text-muted);
+        font-size: 0.85rem;
+        cursor: pointer;
+      }
+
+      .omnibox__input {
+        flex: 1;
+        min-width: 0;
+        padding: 0.7rem 0.25rem;
+        border: 0;
+        background: transparent;
+        outline: none;
+        font-size: 1rem;
+      }
+
+      .omnibox__input::placeholder {
+        color: var(--text-muted);
+      }
+
+      .omnibox__submit {
+        flex: none;
+        display: inline-grid;
+        place-items: center;
+        width: 42px;
+        height: 42px;
+        border: 0;
+        border-radius: var(--radius-pill);
+        background: linear-gradient(135deg, var(--accent), var(--accent-2));
+        color: #fff;
+        cursor: pointer;
+        transition:
+          transform 0.2s var(--ease),
+          filter 0.2s var(--ease);
+      }
+
+      .omnibox__submit svg {
+        width: 20px;
+        height: 20px;
+        fill: currentColor;
+      }
+
+      .omnibox__submit:hover {
+        filter: brightness(1.08);
+        transform: translateX(2px);
+      }
+
+      .omnibox__submit:active {
+        transform: scale(0.95);
+      }
+
+      .status {
+        min-height: 1.4em;
+        color: var(--text-muted);
+        font-size: 0.9rem;
+      }
+
+      .quick-hints {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 0.5rem 1.25rem;
+        padding: 0;
+        list-style: none;
+        color: var(--text-muted);
+        font-size: 0.82rem;
+        animation: rise 0.7s 0.24s var(--ease) both;
+      }
+
+      kbd {
+        font-family: var(--font-mono);
+        font-size: 0.78em;
+        padding: 0.15em 0.45em;
+        border-radius: 6px;
+        border: 1px solid var(--border-strong);
+        border-block-end-width: 2px;
+        background: var(--surface);
+      }
+
+      .footer {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 0.5rem;
+        padding: 1.25rem 1rem 2rem;
+        color: var(--text-muted);
+        font-size: 0.82rem;
+      }
+
+      .footer a {
+        color: inherit;
+        text-decoration: none;
+        border-block-end: 1px solid var(--border-strong);
+      }
+
+      .footer a:hover {
+        color: var(--text);
+      }
+
+      .footer__dot {
+        opacity: 0.5;
+      }
+
+      .scrim {
+        position: fixed;
+        inset: 0;
+        z-index: 40;
+        background: rgb(4 5 10 / 0.55);
+        backdrop-filter: blur(3px);
+        animation: fade 0.25s var(--ease);
+      }
+
+      @keyframes fade {
+        from {
+          opacity: 0;
+        }
+      }
+
+      .sheet {
+        position: fixed;
+        inset-block: 0;
+        inset-inline-end: 0;
+        z-index: 50;
+        display: flex;
+        flex-direction: column;
+        width: var(--sheet-width);
+        background: var(--bg-elevated);
+        border-inline-start: 1px solid var(--border);
+        box-shadow: var(--shadow);
+        transform: translateX(100%);
+        visibility: hidden;
+        transition:
+          transform 0.35s var(--ease),
+          visibility 0.35s var(--ease);
+      }
+
+      .sheet[data-open='true'] {
+        transform: translateX(0);
+        visibility: visible;
+      }
+
+      .sheet__header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        padding: 1.1rem 1.25rem;
+        border-block-end: 1px solid var(--border);
+      }
+
+      .sheet__header h2 {
+        font-size: 1.1rem;
+        font-weight: 650;
+      }
+
+      .sheet__body {
+        flex: 1;
+        overflow-y: auto;
+        padding: 1.25rem;
+        display: flex;
+        flex-direction: column;
+        gap: 1.75rem;
+        scrollbar-width: thin;
+      }
+
+      .field-group h3 {
+        font-size: 0.78rem;
+        font-weight: 650;
+        letter-spacing: 0.09em;
+        text-transform: uppercase;
+        color: var(--text-muted);
+        margin-block-end: 0.9rem;
+      }
+
+      .field {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+        margin-block-end: 1.1rem;
+      }
+
+      .field:last-child {
+        margin-block-end: 0;
+      }
+
+      .field--row {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+      }
+
+      .field__label {
+        font-size: 0.92rem;
+      }
+
+      .field__hint {
+        font-size: 0.82rem;
+        color: var(--text-muted);
+        margin-block: -0.25rem 0.9rem;
+      }
+
+      .field__hint[data-tone='ok'] {
+        color: color-mix(in oklab, #3ddc97 80%, var(--text-muted));
+      }
+
+      .field__hint[data-tone='error'] {
+        color: color-mix(in oklab, #ff6b4a 85%, var(--text-muted));
+      }
+
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        align-items: center;
+      }
+
+      .segmented {
+        display: inline-flex;
+        padding: 3px;
+        border-radius: var(--radius-pill);
+        border: 1px solid var(--border);
+        background: var(--surface);
+        gap: 2px;
+      }
+
+      .segmented__option {
+        flex: 1;
+      }
+
+      .segmented__option input {
+        position: absolute;
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      .segmented__option span {
+        display: block;
+        padding: 0.4rem 0.85rem;
+        border-radius: var(--radius-pill);
+        font-size: 0.85rem;
+        color: var(--text-muted);
+        text-align: center;
+        cursor: pointer;
+        transition:
+          background-color 0.2s var(--ease),
+          color 0.2s var(--ease);
+      }
+
+      .segmented__option input:checked + span {
+        background: linear-gradient(135deg, var(--accent), var(--accent-2));
+        color: #fff;
+      }
+
+      .segmented__option input:focus-visible + span {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+
+      .swatches {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        align-items: center;
+      }
+
+      .swatch {
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        border: 2px solid transparent;
+        background: var(--swatch);
+        cursor: pointer;
+        transition:
+          transform 0.2s var(--ease),
+          border-color 0.2s var(--ease);
+      }
+
+      .swatch:hover {
+        transform: scale(1.12);
+      }
+
+      .swatch[aria-pressed='true'] {
+        border-color: var(--text);
+      }
+
+      .color-input {
+        width: 34px;
+        height: 34px;
+        padding: 0;
+        border: 1px solid var(--border);
+        border-radius: 50%;
+        background: var(--surface);
+        cursor: pointer;
+      }
+
+      .text-input,
+      .select,
+      .file-input {
+        width: 100%;
+        padding: 0.6rem 0.75rem;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--border);
+        background: var(--surface);
+        font-size: 0.92rem;
+        transition: border-color 0.2s var(--ease);
+      }
+
+      .text-input:focus,
+      .select:focus {
+        border-color: color-mix(in oklab, var(--accent) 60%, transparent);
+        outline: none;
+      }
+
+      .select {
+        cursor: pointer;
+      }
+
+      input[type='range'] {
+        width: 100%;
+        accent-color: var(--accent);
+      }
+
+      .file-input::file-selector-button {
+        margin-inline-end: 0.6rem;
+        padding: 0.4rem 0.8rem;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--border-strong);
+        background: var(--surface-strong);
+        color: var(--text);
+        cursor: pointer;
+      }
+
+      .button {
+        padding: 0.5rem 0.95rem;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--text);
+        font-size: 0.88rem;
+        cursor: pointer;
+        transition:
+          background-color 0.2s var(--ease),
+          border-color 0.2s var(--ease),
+          transform 0.15s var(--ease);
+      }
+
+      .button:hover {
+        background: var(--surface-strong);
+        border-color: var(--border-strong);
+      }
+
+      .button:active {
+        transform: scale(0.98);
+      }
+
+      .button--ghost {
+        background: transparent;
+      }
+
+      .button--danger {
+        border-color: color-mix(in oklab, #ff5c5c 45%, transparent);
+        color: #ff8080;
+      }
+
+      .button--danger:hover {
+        background: color-mix(in oklab, #ff5c5c 15%, transparent);
+      }
+
+      .button.is-listening {
+        border-color: var(--accent);
+        color: var(--accent-strong);
+        animation: pulse 1.4s ease-in-out infinite;
+      }
+
+      @keyframes pulse {
+        50% {
+          box-shadow: 0 0 0 6px color-mix(in oklab, var(--accent) 16%, transparent);
+        }
+      }
+
+      .switch {
+        position: relative;
+        flex: none;
+        width: 44px;
+        height: 26px;
+        appearance: none;
+        border-radius: var(--radius-pill);
+        border: 1px solid var(--border);
+        background: var(--surface);
+        cursor: pointer;
+        transition: background-color 0.25s var(--ease);
+      }
+
+      .switch::after {
+        content: '';
+        position: absolute;
+        inset-block-start: 2px;
+        inset-inline-start: 2px;
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        background: var(--text-muted);
+        transition:
+          transform 0.25s var(--ease),
+          background-color 0.25s var(--ease);
+      }
+
+      .switch:checked {
+        background: linear-gradient(135deg, var(--accent), var(--accent-2));
+        border-color: transparent;
+      }
+
+      .switch:checked::after {
+        transform: translateX(18px);
+        background: #fff;
+      }
+
+      .toast-stack {
+        position: fixed;
+        inset-inline: 0;
+        inset-block-end: 1.25rem;
+        z-index: 60;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.5rem;
+        pointer-events: none;
+      }
+
+      .toast {
+        pointer-events: auto;
+        max-width: min(460px, 92vw);
+        padding: 0.65rem 1rem;
+        border-radius: var(--radius-pill);
+        border: 1px solid var(--border-strong);
+        background: var(--bg-elevated);
+        box-shadow: var(--shadow);
+        font-size: 0.88rem;
+        opacity: 0;
+        transform: translateY(10px) scale(0.97);
+        transition:
+          opacity 0.25s var(--ease),
+          transform 0.25s var(--ease);
+      }
+
+      .toast--visible {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+
+      .toast--success {
+        border-color: color-mix(in oklab, #3ddc97 45%, var(--border));
+      }
+
+      .toast--error {
+        border-color: color-mix(in oklab, #ff5c5c 55%, var(--border));
+      }
+
+      @media (max-width: 640px) {
+        .omnibox {
+          flex-wrap: wrap;
+          border-radius: var(--radius-lg);
+          padding: 0.6rem;
+        }
+
+        .omnibox__engine {
+          order: 3;
+          max-width: none;
+          flex: 1 1 100%;
+          border-inline-end: 0;
+          border-block-start: 1px solid var(--border);
+          padding-block-start: 0.6rem;
+        }
+
+        .omnibox__input {
+          flex: 1 1 60%;
+        }
+
+        .quick-hints {
+          display: none;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation-duration: 0.001ms !important;
+          animation-iteration-count: 1 !important;
+          transition-duration: 0.001ms !important;
+        }
+      }
+    </style>
+    <script>
+      try {
+        const settingsKey =
+          document.querySelector('meta[name="light-url-settings-key"]')?.content || 'light-url:settings:v2';
+        const saved = JSON.parse(localStorage.getItem(settingsKey) || '{}');
+        const theme = saved.theme || 'dark';
+        const resolved =
+          theme === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : theme;
+        const root = document.documentElement;
+        root.dataset.theme = resolved;
+        root.style.colorScheme = resolved;
+        if (saved.accent) root.style.setProperty('--accent', saved.accent);
+        if (saved.background && saved.background.mode) root.dataset.background = saved.background.mode;
+      } catch {}
+    </script>
+    <script type="module" src="/app.js"></script>
+  </head>
+
+  <body>
+    <div class="backdrop" aria-hidden="true">
+      <div class="backdrop__image" data-backdrop-image></div>
+      <div class="aurora">
+        <span class="aurora__blob aurora__blob--1"></span>
+        <span class="aurora__blob aurora__blob--2"></span>
+        <span class="aurora__blob aurora__blob--3"></span>
+      </div>
+    </div>
+
+    <a class="skip-link" href="#omnibox-input">検索バーへ移動</a>
+
+    <header class="topbar">
+      <a class="brand" href="/">
+        <svg class="brand__mark" viewBox="0 0 64 64" aria-hidden="true">
+          <defs>
+            <linearGradient id="brandGradient" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="var(--accent)" />
+              <stop offset="1" stop-color="var(--accent-2)" />
+            </linearGradient>
+          </defs>
+          <rect width="64" height="64" rx="16" fill="url(#brandGradient)" />
+          <path d="M34 12 20 38h9l-3 14 18-27h-10z" fill="#fff" />
+        </svg>
+        <span class="brand__name">Light<em>-URL</em></span>
+      </a>
+
+      <nav class="topbar__actions" aria-label="メイン操作">
+        <button
+          type="button"
+          class="icon-button"
+          data-action="cloak"
+          title="このタブを伪装する"
+          aria-label="このタブを伪装する"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M12 5c-5 0-9 4.5-10 7 1 2.5 5 7 10 7s9-4.5 10-7c-1-2.5-5-7-10-7Zm0 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8Z"
+            />
+            <path d="M4 4l16 16" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="icon-button"
+          data-action="settings"
+          title="設定"
+          aria-label="設定を開く"
+          aria-expanded="false"
+          aria-controls="settings-sheet"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm8.4-2.6.1-.9-.1-.9 2-1.5-2-3.4-2.3 1a7.6 7.6 0 0 0-1.6-.9L16 4h-4l-.5 2.3c-.6.2-1.1.5-1.6.9l-2.3-1-2 3.4 2 1.5-.1.9.1.9-2 1.5 2 3.4 2.3-1c.5.4 1 .7 1.6.9L12 20h4l.5-2.3c.6-.2 1.1-.5 1.6-.9l2.3 1 2-3.4-2-1.5Z"
+            />
+          </svg>
+        </button>
+      </nav>
+    </header>
+
+    <main class="hero">
+      <h1 class="hero__title">Light<span>-URL</span></h1>
+      <p class="hero__subtitle">検索語またはURLを入力すると、そのまま閲覧できます。</p>
+
+      <form id="omnibox-form" class="omnibox" autocomplete="off" novalidate>
+        <span class="omnibox__icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24">
+            <path
+              d="M15.5 14h-.8l-.3-.3a6.5 6.5 0 1 0-.7.7l.3.3v.8l5 5 1.5-1.5-5-5Zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14Z"
+            />
+          </svg>
+        </span>
+
+        <label class="visually-hidden" for="engine-select">検索エンジン</label>
+        <select id="engine-select" class="omnibox__engine" title="検索エンジン"></select>
+
+        <label class="visually-hidden" for="omnibox-input">検索語またはURL</label>
+        <input
+          id="omnibox-input"
+          class="omnibox__input"
+          type="text"
+          inputmode="url"
+          spellcheck="false"
+          autocapitalize="off"
+          autocorrect="off"
+          maxlength="2048"
+          placeholder="検索語またはURLを入力"
+        />
+
+        <button type="submit" class="omnibox__submit" title="開く" aria-label="開く">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 11h10.2l-4.6-4.6L11 5l7 7-7 7-1.4-1.4 4.6-4.6H4z" />
+          </svg>
+        </button>
+      </form>
+
+      <p id="omnibox-status" class="status" role="status" aria-live="polite"></p>
+
+      <ul class="quick-hints" aria-label="ヒント">
+        <li><kbd>Enter</kbd> で開く</li>
+        <li><kbd>Alt</kbd>+<kbd>S</kbd> で設定</li>
+        <li>ドメインはそのままURLとして開きます</li>
+      </ul>
+    </main>
+
+    <footer class="footer">
+      <span id="app-version">Light-URL</span>
+      <span class="footer__dot" aria-hidden="true">·</span>
+      <a href="https://github.com/woolisbest-honke/light-url-share" rel="noopener noreferrer" target="_blank"
+        >ソースコード</a
+      >
+      <span class="footer__dot" aria-hidden="true">·</span>
+      <span>Ultraviolet + Bare Server</span>
+    </footer>
+
+    <div class="scrim" id="settings-scrim" hidden></div>
+
+    <aside id="settings-sheet" class="sheet" aria-hidden="true" aria-label="設定" role="dialog">
+      <header class="sheet__header">
+        <h2>設定</h2>
+        <button type="button" class="icon-button" data-action="close-settings" aria-label="設定を閉じる">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M18.3 5.7 12 12l6.3 6.3-1.4 1.4L10.6 13.4 4.3 19.7 2.9 18.3 9.2 12 2.9 5.7l1.4-1.4L10.6 10.6 16.9 4.3z"
+            />
+          </svg>
+        </button>
+      </header>
+
+      <div class="sheet__body">
+        <section class="field-group">
+          <h3>外観</h3>
+
+          <div class="field">
+            <span class="field__label" id="theme-label">テーマ</span>
+            <div class="segmented" role="radiogroup" aria-labelledby="theme-label">
+              <label class="segmented__option">
+                <input type="radio" name="theme" value="dark" />
+                <span>ダーク</span>
+              </label>
+              <label class="segmented__option">
+                <input type="radio" name="theme" value="light" />
+                <span>ライト</span>
+              </label>
+              <label class="segmented__option">
+                <input type="radio" name="theme" value="system" />
+                <span>システム</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="field__label" for="accent-custom">アクセントカラー</label>
+            <div class="swatches">
+              <button
+                type="button"
+                class="swatch"
+                data-accent="#7c5cff"
+                style="--swatch: #7c5cff"
+                aria-label="バイオレット"
+              ></button>
+              <button
+                type="button"
+                class="swatch"
+                data-accent="#33d6ff"
+                style="--swatch: #33d6ff"
+                aria-label="シアン"
+              ></button>
+              <button
+                type="button"
+                class="swatch"
+                data-accent="#ff5c8a"
+                style="--swatch: #ff5c8a"
+                aria-label="ピンク"
+              ></button>
+              <button
+                type="button"
+                class="swatch"
+                data-accent="#ffb13d"
+                style="--swatch: #ffb13d"
+                aria-label="アンバー"
+              ></button>
+              <button
+                type="button"
+                class="swatch"
+                data-accent="#3ddc97"
+                style="--swatch: #3ddc97"
+                aria-label="グリーン"
+              ></button>
+              <button
+                type="button"
+                class="swatch"
+                data-accent="#ff6b4a"
+                style="--swatch: #ff6b4a"
+                aria-label="コーラル"
+              ></button>
+              <input type="color" id="accent-custom" class="color-input" value="#7c5cff" title="色を指定" />
+            </div>
+          </div>
+
+          <div class="field">
+            <span class="field__label" id="background-label">背景</span>
+            <div class="segmented" role="radiogroup" aria-labelledby="background-label">
+              <label class="segmented__option">
+                <input type="radio" name="background-mode" value="aurora" />
+                <span>オーロラ</span>
+              </label>
+              <label class="segmented__option">
+                <input type="radio" name="background-mode" value="image" />
+                <span>画像</span>
+              </label>
+              <label class="segmented__option">
+                <input type="radio" name="background-mode" value="none" />
+                <span>なし</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="field" data-requires="image">
+            <label class="field__label" for="bg-file">背景画像</label>
+            <div class="row">
+              <input type="file" id="bg-file" accept="image/*" class="file-input" />
+              <button type="button" class="button button--ghost" id="bg-remove">削除</button>
+            </div>
+            <input type="url" id="bg-url" class="text-input" placeholder="または画像URL" />
+          </div>
+
+          <div class="field" data-requires="image">
+            <label class="field__label" for="bg-blur">ぼかし <output id="bg-blur-out">0px</output></label>
+            <input type="range" id="bg-blur" min="0" max="24" step="1" />
+          </div>
+        </section>
+
+        <section class="field-group">
+          <h3>検索</h3>
+
+          <div class="field">
+            <label class="field__label" for="search-engine-setting">既定の検索エンジン</label>
+            <select id="search-engine-setting" class="select"></select>
+          </div>
+
+          <div class="field field--row">
+            <label class="field__label" for="open-new-tab">新しいタブで開く</label>
+            <input type="checkbox" id="open-new-tab" class="switch" role="switch" />
+          </div>
+        </section>
+
+        <section class="field-group">
+          <h3>接続</h3>
+          <p class="field__hint">
+            Ultraviolet v3 は bare-mux 経由でつながります。接続先は「自分で入れた URL → この配信が持つサーバー →
+            公開リレー」の順に試して、最初に応答したところを使います。今の状態は下の各行に出ます。
+          </p>
+
+          <div class="field">
+            <label class="field__label" for="wisp-url">Wisp サーバー URL</label>
+            <div class="row">
+              <input
+                type="url"
+                id="wisp-url"
+                class="text-input"
+                placeholder="wss://your-server.example/wisp/"
+                spellcheck="false"
+                autocomplete="off"
+              />
+              <button type="button" class="button button--ghost" id="wisp-test">接続テスト</button>
+            </div>
+            <p class="field__hint" id="wisp-status" role="status" aria-live="polite">未設定</p>
+          </div>
+
+          <div class="field">
+            <label class="field__label" for="bare-url">Bare サーバー URL</label>
+            <div class="row">
+              <input
+                type="url"
+                id="bare-url"
+                class="text-input"
+                placeholder="https://your-server.example/bare/"
+                spellcheck="false"
+                autocomplete="off"
+              />
+              <button type="button" class="button button--ghost" id="bare-test">接続テスト</button>
+            </div>
+            <p class="field__hint" id="bare-status" role="status" aria-live="polite">未設定</p>
+          </div>
+
+          <div class="field field--row">
+            <label class="field__label" for="relays-toggle">自前でつながらないときは公開リレーを使う</label>
+            <input type="checkbox" id="relays-toggle" class="switch" role="switch" />
+          </div>
+          <p class="field__hint">
+            公開リレーは第三者が動かす Wisp サーバーです。Vercel
+            のような静的配信でも自前サーバーなしで使えるようになりますが、
+            通信はそのサーバーを経由します。オフにすると自分のサーバーだけで接続します。
+          </p>
+        </section>
+
+        <section class="field-group">
+          <h3>タブ伪装</h3>
+          <p class="field__hint">タブのタイトルとアイコンを別のサイトのように見せかけます。</p>
+
+          <div class="field">
+            <label class="field__label" for="cloak-preset">プリセット</label>
+            <select id="cloak-preset" class="select"></select>
+          </div>
+
+          <div class="field" data-requires-cloak="custom">
+            <label class="field__label" for="cloak-title">タイトル</label>
+            <input type="text" id="cloak-title" class="text-input" placeholder="例: ドキュメント" />
+          </div>
+
+          <div class="field" data-requires-cloak="custom">
+            <label class="field__label" for="cloak-icon">アイコンURL</label>
+            <input type="url" id="cloak-icon" class="text-input" placeholder="https://example.com/favicon.ico" />
+          </div>
+
+          <div class="field field--row">
+            <label class="field__label" for="cloak-on-blur">別のタブに移動したら伪装</label>
+            <input type="checkbox" id="cloak-on-blur" class="switch" role="switch" />
+          </div>
+
+          <div class="field">
+            <span class="field__label" id="panic-label">パニックキー</span>
+            <div class="row">
+              <button type="button" id="panic-key" class="button button--ghost" aria-describedby="panic-label">
+                キーを押して設定
+              </button>
+              <button type="button" class="button button--ghost" id="panic-key-clear">解除</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="field__label" for="cloak-action">パニックキーの動作</label>
+            <select id="cloak-action" class="select">
+              <option value="cloak">伪装するだけ</option>
+              <option value="redirect">伪装して偽のサイトへ移動</option>
+            </select>
+          </div>
+
+          <div class="field" data-requires-action="redirect">
+            <label class="field__label" for="cloak-url">移動先URL</label>
+            <input type="url" id="cloak-url" class="text-input" placeholder="https://classroom.google.com/" />
+          </div>
+        </section>
+
+        <section class="field-group">
+          <h3>データ</h3>
+          <div class="field field--row">
+            <span class="field__label">保存された設定をすべて消去</span>
+            <button type="button" id="reset-settings" class="button button--danger">リセット</button>
+          </div>
+        </section>
+      </div>
+    </aside>
+
+    <div class="toast-stack" id="toast-stack" aria-live="polite" aria-atomic="false"></div>
+  </body>
+</html>

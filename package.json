@@ -1,0 +1,69 @@
+{
+  "name": "lightning-woly",
+  "version": "2.0.0",
+  "description": "lightning-woly — an Ultraviolet web proxy: a static frontend for Vercel, plus a self-hosted Node server with its own Bare and Wisp.",
+  "type": "module",
+  "main": "index.js",
+  "engines": {
+    "node": ">=22.0.0",
+    "npm": ">=10.0.0"
+  },
+  "scripts": {
+    "start": "node index.js",
+    "dev": "node --watch index.js",
+    "build": "npm run build:static",
+    "build:static": "node index.js --build-static",
+    "test": "node --test test.js",
+    "test:watch": "node --test --watch test.js",
+    "format": "prettier --write index.js test.js README.md \"public/app.js\" \"public/bare-transport.js\" \"public/index.html\" \"public/uv/sw.js\" \"public/uv/uv.config.js\" package.json vercel.json",
+    "format:check": "prettier --check index.js test.js README.md \"public/app.js\" \"public/bare-transport.js\" \"public/index.html\" \"public/uv/sw.js\" \"public/uv/uv.config.js\" package.json vercel.json"
+  },
+  "keywords": [
+    "static",
+    "vercel",
+    "proxy",
+    "ultraviolet",
+    "bare-server",
+    "wisp",
+    "web-proxy",
+    "express"
+  ],
+  "author": "woolisbest (original Light-URL by Stella, Lucid, & Amplify)",
+  "license": "AGPL-3.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/woolisbest-honke/light-url-share.git"
+  },
+  "dependencies": {
+    "@mercuryworkshop/bare-mux": "2.1.9",
+    "@mercuryworkshop/wisp-js": "^0.5.1",
+    "@tomphttp/bare-client": "^2.1.0",
+    "@tomphttp/bare-server-node": "^2.0.6",
+    "compression": "^1.8.1",
+    "cors": "^2.8.5",
+    "dotenv": "^17.2.3",
+    "express": "^5.1.0",
+    "libcurl.js": "0.7.5"
+  },
+  "devDependencies": {
+    "jsdom": "^26.1.0",
+    "prettier": "^3.6.2",
+    "ws": "^8.22.0"
+  },
+  "prettier": {
+    "printWidth": 120,
+    "singleQuote": true,
+    "trailingComma": "all",
+    "arrowParens": "always",
+    "overrides": [
+      {
+        "files": [
+          "*.html"
+        ],
+        "options": {
+          "parser": "html"
+        }
+      }
+    ]
+  }
+}
