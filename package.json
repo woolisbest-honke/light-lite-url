@@ -15,8 +15,8 @@
     "build:static": "node index.js --build-static",
     "test": "node --test test.js",
     "test:watch": "node --test --watch test.js",
-    "format": "prettier --write index.js test.js README.md \"public/app.js\" \"public/bare-transport.js\" \"public/index.html\" \"public/uv/sw.js\" \"public/uv/uv.config.js\" package.json vercel.json",
-    "format:check": "prettier --check index.js test.js README.md \"public/app.js\" \"public/bare-transport.js\" \"public/index.html\" \"public/uv/sw.js\" \"public/uv/uv.config.js\" package.json vercel.json"
+    "format": "prettier --write index.js test.js README.md \"public/app.js\" \"public/bare-transport.js\" \"public/uv/direct-bare.js\" \"public/index.html\" \"public/uv/sw.js\" \"public/uv/uv.config.js\" package.json vercel.json",
+    "format:check": "prettier --check index.js test.js README.md \"public/app.js\" \"public/bare-transport.js\" \"public/uv/direct-bare.js\" \"public/index.html\" \"public/uv/sw.js\" \"public/uv/uv.config.js\" package.json vercel.json"
   },
   "keywords": [
     "static",

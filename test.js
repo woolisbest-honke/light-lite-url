@@ -2493,7 +2493,9 @@ test('a custom PUBLIC_DIR can override the embedded favicon and stylesheet', asy
       });
 
     test('sends Host (bare-server-node needs it from the client)', async () => {
-      const { calls, create } = loadClient(async () => bareReply({ status: 200, headers: { 'content-type': 'text/html' } }));
+      const { calls, create } = loadClient(async () =>
+        bareReply({ status: 200, headers: { 'content-type': 'text/html' } }),
+      );
       const response = await create('http://bare.test/bare/').fetch('https://example.com/page?q=1', {
         headers: { accept: 'text/html' },
       });

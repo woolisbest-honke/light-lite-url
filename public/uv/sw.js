@@ -26,9 +26,7 @@ let swBareMux = null;
 
 function applyTransportConfig(config) {
   direct =
-    config && config.kind === 'bare' && config.endpoint
-      ? self.LightUrlBare.createDirectBare(config.endpoint)
-      : null;
+    config && config.kind === 'bare' && config.endpoint ? self.LightUrlBare.createDirectBare(config.endpoint) : null;
 }
 
 function openConfigDb() {
