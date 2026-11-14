@@ -2108,6 +2108,33 @@ describe('frontend', () => {
       assert.equal(await response.text(), 'hello from destination');
     });
 
+    test('proxies a destination whose response headers exceed 16 KiB', async () => {
+      // YouTube answers with headers larger than Node's default limit; without
+      // installLargeHeaderLimit() the upstream fetch dies with "Header overflow".
+      const bigHeaders = http.createServer((req, res) => {
+        res.writeHead(200, { 'content-type': 'text/plain', 'x-large': 'a'.repeat(24 * 1024) });
+        res.end('large headers ok');
+      });
+      await new Promise((resolve) => bigHeaders.listen(0, '127.0.0.1', resolve));
+      try {
+        const result = await new Promise((resolve, reject) => {
+          const req = http.request(`http://127.0.0.1:${bigHeaders.address().port}/`, (res) => {
+            let text = '';
+            res.on('data', (chunk) => (text += chunk));
+            res.on('end', () => resolve({ status: res.statusCode, size: res.headers['x-large']?.length, text }));
+          });
+          req.on('error', reject);
+          req.end();
+        });
+        assert.equal(result.status, 200);
+        assert.equal(result.size, 24 * 1024);
+        assert.equal(result.text, 'large headers ok');
+      } finally {
+        bigHeaders.closeAllConnections?.();
+        await new Promise((resolve) => bigHeaders.close(resolve));
+      }
+    });
+
     test('answers 504 instead of hanging on a silent destination', async () => {
       const started = Date.now();
       const response = await bare(hangingPort);
@@ -2481,6 +2508,42 @@ test('a custom PUBLIC_DIR can override the embedded favicon and stylesheet', asy
       assert.equal(response.status, 200);
       assert.match(String(response.headers['x-upstream']), /\/page\?q=1/);
       assert.match(await bodyText(response.body), /hello from \/page\?q=1/);
+    });
+
+    test('buffers a ReadableStream request body before sending', { timeout: 20_000 }, async () => {
+      // bare-mux hands request bodies over as streams; a streaming POST must not
+      // be passed straight to fetch() (Chrome rejects it inside a SharedWorker).
+      const echo = await startHttpServer((req, res) => {
+        let body = '';
+        req.on('data', (chunk) => (body += chunk));
+        req.on('end', () => {
+          res.writeHead(200, { 'content-type': 'text/plain' });
+          res.end(`method=${req.method} body=${body}`);
+        });
+      });
+      try {
+        const Transport = createBareHttpTransport(() => import('@tomphttp/bare-client'));
+        const transport = new Transport({ bare: bareUrl });
+        const stream = new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('streamed payload'));
+            controller.close();
+          },
+        });
+
+        const response = await transport.request(
+          new URL(`${echo.url}/post`),
+          'POST',
+          stream,
+          { 'content-type': 'text/plain' },
+          undefined,
+        );
+
+        assert.equal(response.status, 200);
+        assert.match(await bodyText(response.body), /method=POST body=streamed payload/);
+      } finally {
+        await echo.close();
+      }
     });
 
     test('bridges a WebSocket through the same server', { timeout: 30_000 }, async () => {

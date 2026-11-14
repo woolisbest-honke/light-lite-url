@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import https from 'node:https';
 import { hostname, networkInterfaces } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -295,6 +296,31 @@ const NETWORK_ERROR_MESSAGE =
 
 const INVALID_HEADER_CHARS = /[^\t\x20-\x7e\x80-\xff]/;
 const CONTROL_HEADER_CHARS = /[\x00-\x08\x0a-\x1f\x7f]/g;
+
+// Node's default 16 KiB header limit rejects large sites (YouTube sends far
+// bigger response headers), and a proxied request then dies with
+// "Parse Error: Header overflow". bare-server-node calls node:http(s).request
+// directly without an option to raise the limit, so the limit is lifted here.
+export const MAX_HTTP_HEADER_SIZE = 64 * 1024;
+
+export function installLargeHeaderLimit(maxHeaderSize = MAX_HTTP_HEADER_SIZE) {
+  for (const module of [http, https]) {
+    if (module.request.enlargedHeaders) continue;
+    const original = module.request;
+    const patched = function requestWithLargeHeaders(...args) {
+      if (typeof args[0] === 'string' || args[0] instanceof URL) {
+        if (args.length === 1) args.push({ maxHeaderSize });
+        else if (typeof args[1] === 'function') args.splice(1, 0, { maxHeaderSize });
+        else args[1] = args[1] && typeof args[1] === 'object' ? { maxHeaderSize, ...args[1] } : { maxHeaderSize };
+      } else if (args[0] && typeof args[0] === 'object') {
+        args[0] = { maxHeaderSize, ...args[0] };
+      }
+      return original.apply(this, args);
+    };
+    patched.enlargedHeaders = true;
+    module.request = patched;
+  }
+}
 
 export function isNetworkError(error) {
   if (!error || typeof error !== 'object') return false;
@@ -768,7 +794,8 @@ export function createProxyServer({
   wispPrefix = config.wispPrefix,
   installCrashGuards = true,
 }) {
-  const server = http.createServer();
+  installLargeHeaderLimit();
+  const server = http.createServer({ maxHeaderSize: MAX_HTTP_HEADER_SIZE });
   server.headersTimeout = 15_000;
   server.requestTimeout = 120_000;
   server.keepAliveTimeout = 5_000;
@@ -798,9 +825,11 @@ export function createProxyServer({
   server.on('request', (req, res) => {
     if (logger.level === 'debug') {
       const started = process.hrtime.bigint();
+      const proxied = bareServer?.shouldRoute(req) ? describeTarget(req) : null;
       res.on('finish', () => {
         const ms = Number(process.hrtime.bigint() - started) / 1e6;
-        logger.debug(`${req.method} ${req.url} → ${res.statusCode} (${ms.toFixed(1)}ms)`);
+        const target = proxied ? ` → ${proxied}` : '';
+        logger.debug(`${req.method} ${req.url}${target} → ${res.statusCode} (${ms.toFixed(1)}ms)`);
       });
     }
 

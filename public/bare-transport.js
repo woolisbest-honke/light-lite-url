@@ -76,6 +76,13 @@ export function createBareHttpTransport(loadClient = () => import('/bare-client/
 
     async request(remote, method, body, headers, signal) {
       await this.init();
+      // bare-mux hands the body over as a transferred ReadableStream. Chrome's
+      // fetch() rejects such a body from a SharedWorker ("Failed to fetch", or
+      // "duplex member must be specified"), so buffer it first; request bodies
+      // are small compared to the range-fetched media this transport streams.
+      if (typeof ReadableStream !== 'undefined' && body instanceof ReadableStream) {
+        body = await new Response(body).arrayBuffer();
+      }
       const response = await this.client.fetch(remote.href, {
         method,
         body: body ?? undefined,
