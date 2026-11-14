@@ -9,10 +9,10 @@ Ultraviolet v3 と bare-mux を使ったウェブプロキシです。Node.js 22
 
 ## 接続のしくみ
 
-Ultraviolet v3 は `uv.config.js` に接続先を持ちません。すべての通信は **bare-mux**（SharedWorker）に渡され、ページが選んだトランスポートが使われます。
+Ultraviolet v3 は `uv.config.js` に接続先を持ちません。ページが選んだトランスポートが Service Worker から使われます。
 
-- **Wisp + libcurl**（`public/app.js` の既定エクスポート）— WebSocket 1 本で HTTP も WebSocket も運びます。
-- **HTTP Bare**（`public/bare-transport.js` → `@tomphttp/bare-client`）— 従来の Bare サーバー（`/bare/`）を使います。
+- **HTTP Bare**（`public/uv/direct-bare.js`）— Service Worker が Bare v3（`/bare/`）へ直接問い合わせます。ウィンドウを閉じても止まらず、動画の Range 要求も流れます。
+- **Wisp + libcurl**（`public/app.js` の既定エクスポート）— **bare-mux**（SharedWorker）経由で、WebSocket 1 本で HTTP も WebSocket も運びます。
 
 接続先は次の順に試され、**最初に応答したところ**が使われます（設定 → 接続 に結果が出ます）。
 
@@ -22,7 +22,7 @@ Ultraviolet v3 は `uv.config.js` に接続先を持ちません。すべての�
 
 公開リレーは第三者が動かす Wisp サーバーです。自前サーバーなしで静的配信を使える代わりに、**通信はそのサーバーを経由します**。使いたくない場合は設定 → 接続で「自前でつながらないときは公開リレーを使う」をオフにしてください（ビルド時は `WISP_RELAYS_ENABLED=false`、一覧の差し替えは `WISP_RELAYS`）。
 
-> SharedWorker はトランスポートを保持しています。ブラウザを再起動してプロキシ中のタブだけが残った場合などは保持が消えるため、ページは起動時・タブ復帰時・検索実行前に接続を確かめ直します。
+> Wisp の bare-mux は SharedWorker がトランスポートを保持しています。ブラウザを再起動してプロキシ中のタブだけが残った場合などは保持が消えるため、ページは起動時・タブ復帰時・検索実行前に接続を確かめ直します。HTTP Bare は Service Worker が直接扱うため、この制約はありません。
 
 ## Vercel（静的 UV）
 
@@ -105,10 +105,11 @@ Render、Railway、その他の Node ホストではビルドに `npm ci --omit=
 - `vercel.json`: Vercel のビルド設定（静的配信のみ）
 - `public/index.html`: 画面とスタイル
 - `public/app.js`: 画面の処理、接続先の選定（トランスポート計画）、Wisp トランスポート
-- `public/bare-transport.js`: HTTP Bare サーバーを bare-mux につなぐトランスポート
+- `public/bare-transport.js`: HTTP Bare サーバーを bare-mux につなぐトランスポート（Wisp と併用する場合の互換経路）
 - `public/uv/`: Ultraviolet v3.2.10 の配布ファイル（`LICENSE` 同梱）と Service Worker
-  - `sw.js`: Service Worker の入口。どのリクエストがプロキシ対象かだけを判断します
-  - `uv.config.js`: プレフィックスと UV の各スクリプトの場所（接続先は持ちません）
+  - `sw.js`: Service Worker の入口。プロキシ対象の判断と、HTTP Bare の直接処理
+  - `direct-bare.js`: Service Worker 内で動く Bare v3 クライアント（動画・Range 対応）
+  - `uv.config.js`: プレフィックス、UV の各スクリプトの場所、WebSocket ハンドラの補正
 - `test.js`: テスト一式
 
 ## ライセンス
