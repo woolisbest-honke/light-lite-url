@@ -1384,6 +1384,19 @@ function boot() {
 
   let serverInfo = null;
   let activeTransport = null;
+  let swRegistration = null;
+
+  // The service worker handles HTTP Bare itself (no window-held port), so it
+  // needs to know which endpoint won. Wisp keeps using bare-mux.
+  const postTransportConfig = (active) => {
+    const worker = swRegistration?.active ?? swRegistration?.waiting ?? swRegistration?.installing;
+    if (!worker) return;
+    worker.postMessage({
+      type: 'light-url-transport',
+      kind: active?.kind ?? 'none',
+      endpoint: active?.kind === TRANSPORT_BARE ? active.url : null,
+    });
+  };
 
   const setBareStatus = (text, tone = '') => {
     const status = $('#bare-status');
@@ -1453,6 +1466,7 @@ function boot() {
     });
 
     activeTransport = active;
+    postTransportConfig(active);
     reportTransport(active, active?.failures ?? []);
     if (active) console.info('[light-url] transport ready:', active.kind, active.url);
     else console.warn('[light-url] no endpoint answered');
@@ -1513,6 +1527,7 @@ function boot() {
       return;
     }
     console.info('[light-url] service worker ready:', registration.scope);
+    swRegistration = registration;
 
     const active = await ensureTransport({ force: true });
     if (!active) {

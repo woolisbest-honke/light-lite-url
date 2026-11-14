@@ -2461,6 +2461,87 @@ test('a custom PUBLIC_DIR can override the embedded favicon and stylesheet', asy
     });
   });
 
+  describe('direct bare client (service worker)', () => {
+    const source = fs.readFileSync(path.join(publicDir, 'uv', 'direct-bare.js'), 'utf8');
+
+    function loadClient(impl) {
+      const calls = [];
+      const sandbox = {
+        URL,
+        Headers,
+        Response,
+        Request,
+        fetch: async (url, init) => {
+          calls.push({ url: String(url), init });
+          return impl(url, init);
+        },
+      };
+      sandbox.self = sandbox;
+      sandbox.globalThis = sandbox;
+      vm.runInNewContext(source, sandbox);
+      return { calls, create: (endpoint) => sandbox.LightUrlBare.createDirectBare(endpoint) };
+    }
+
+    const bareReply = (fields, body = '') =>
+      new Response(body, {
+        status: 200,
+        headers: {
+          'x-bare-status': String(fields.status),
+          'x-bare-status-text': fields.statusText ?? '',
+          'x-bare-headers': JSON.stringify(fields.headers ?? {}),
+        },
+      });
+
+    test('sends Host (bare-server-node needs it from the client)', async () => {
+      const { calls, create } = loadClient(async () => bareReply({ status: 200, headers: { 'content-type': 'text/html' } }));
+      const response = await create('http://bare.test/bare/').fetch('https://example.com/page?q=1', {
+        headers: { accept: 'text/html' },
+      });
+
+      const sent = JSON.parse(calls[0].init.headers.get('x-bare-headers'));
+      assert.equal(sent.Host, 'example.com');
+      assert.equal(sent.accept, 'text/html');
+      assert.equal(calls[0].init.headers.get('x-bare-url'), 'https://example.com/page?q=1');
+      assert.match(calls[0].url, /^http:\/\/bare\.test\/bare\/v3\/\?cache=\d+$/);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('content-type'), 'text/html');
+      assert.equal(response.finalURL, 'https://example.com/page?q=1');
+    });
+
+    test('joins split x-bare-headers chunks', async () => {
+      const { create } = loadClient(async () => {
+        const headers = new Headers({ 'x-bare-status': '404' });
+        headers.set('x-bare-headers-0', ';{"content-type":"text/plain"');
+        headers.set('x-bare-headers-1', ';,"x-test":"yes"}');
+        return new Response('', { status: 200, headers });
+      });
+
+      const response = await create('http://bare.test/bare/').fetch('https://example.com/missing');
+      assert.equal(response.status, 404);
+      assert.equal(response.headers.get('content-type'), 'text/plain');
+      assert.equal(response.headers.get('x-test'), 'yes');
+    });
+
+    test('follows redirects when asked, and stops when manual', async () => {
+      const { calls, create } = loadClient(async () => {
+        if (calls.at(-1).init.headers.get('x-bare-url').endsWith('/start')) {
+          return bareReply({ status: 302, headers: { location: 'https://example.com/final' } });
+        }
+        return bareReply({ status: 200, headers: { 'content-type': 'text/plain' } }, 'final body');
+      });
+      const client = create('http://bare.test/bare/');
+
+      const followed = await client.fetch('https://example.com/start', { redirect: 'follow' });
+      assert.equal(followed.status, 200);
+      assert.equal(await followed.text(), 'final body');
+      assert.equal(calls[1].init.headers.get('x-bare-url'), 'https://example.com/final');
+
+      const manual = await client.fetch('https://example.com/start', { redirect: 'manual' });
+      assert.equal(manual.status, 302);
+      assert.equal(manual.headers.get('location'), 'https://example.com/final');
+    });
+  });
+
   describe('bare-transport.js', () => {
     let upstream;
     let server;
