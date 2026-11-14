@@ -448,7 +448,9 @@ import { createBareHttpTransport } from './public/bare-transport.js';
     } finally {
       if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
       const result = await exited;
-      assert.deepEqual(result, { code: 0, signal: null }, output);
+      // Windows にはシグナルがなく、kill() は強制終了になる（ハンドラは走らない）
+      const expected = process.platform === 'win32' ? { code: null, signal: 'SIGTERM' } : { code: 0, signal: null };
+      assert.deepEqual(result, expected, output);
     }
   });
 
