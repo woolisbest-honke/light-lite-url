@@ -1646,6 +1646,7 @@ describe('frontend', () => {
       assert.equal(config.wispMaxConnections, 32);
       assert.equal(config.logLevel, 'info');
       assert.equal(config.proxyStuckTimeout, 180);
+      assert.equal(config.proxyMaxBytes, 10 * 1024 * 1024, '10 MiB is the default direct-fetch threshold');
       assert.match(config.deployTag, /^[0-9a-f]{7}$/);
       assert.match(config.publicDir, /public$/);
     });
@@ -1668,6 +1669,7 @@ describe('frontend', () => {
         LOG_LEVEL: 'debug',
         SHUTDOWN_TIMEOUT: '2',
         PROXY_STUCK_TIMEOUT: '45',
+        PROXY_MAX_BYTES: '5242880',
         DEPLOY_TAG: 'release-42',
       });
 
@@ -1685,6 +1687,7 @@ describe('frontend', () => {
       assert.equal(config.compress, false);
       assert.equal(config.staticMaxAge, 60);
       assert.equal(config.proxyStuckTimeout, 45);
+      assert.equal(config.proxyMaxBytes, 5242880);
       assert.equal(config.deployTag, 'release-42');
       assert.equal(config.logLevel, 'debug');
       assert.equal(config.shutdownTimeout, 2);
@@ -1698,6 +1701,13 @@ describe('frontend', () => {
       assert.equal(config.bareMaxRequestsPerIp, 600);
       assert.equal(config.bareBlockLocal, true);
       assert.equal(loadConfig({ PORT: '65536' }).port, 8080);
+    });
+
+    test('PROXY_MAX_BYTES=0 proxies everything; invalid values keep the default', () => {
+      assert.equal(loadConfig({ PROXY_MAX_BYTES: '0' }).proxyMaxBytes, 0);
+      assert.equal(loadConfig({ PROXY_MAX_BYTES: '-5' }).proxyMaxBytes, 10 * 1024 * 1024);
+      assert.equal(loadConfig({ PROXY_MAX_BYTES: 'abc' }).proxyMaxBytes, 10 * 1024 * 1024);
+      assert.equal(loadConfig({ PROXY_MAX_BYTES: '1048576' }).proxyMaxBytes, 1048576);
     });
 
     test('the self-hosted server always runs the enhanced profile', () => {
@@ -1799,6 +1809,7 @@ describe('frontend', () => {
       assert.equal(body.bareEnabled, true);
       assert.equal(body.wispEnabled, true);
       assert.equal(body.wispPrefix, '/wisp/');
+      assert.equal(body.proxyMaxBytes, 10 * 1024 * 1024);
       assert.deepEqual(body.wispRelays, [...DEFAULT_WISP_RELAYS], 'the browser learns the relay fallback list');
       assert.match(body.version, /^\d+\.\d+\.\d+/);
       assert.match(body.deployTag, /^[0-9a-f]{7}$/);
@@ -2479,7 +2490,7 @@ test('a custom PUBLIC_DIR can override the embedded favicon and stylesheet', asy
       sandbox.self = sandbox;
       sandbox.globalThis = sandbox;
       vm.runInNewContext(source, sandbox);
-      return { calls, create: (endpoint) => sandbox.LightUrlBare.createDirectBare(endpoint) };
+      return { calls, create: (endpoint, options) => sandbox.LightUrlBare.createDirectBare(endpoint, options) };
     }
 
     const bareReply = (fields, body = '') =>
@@ -2541,6 +2552,63 @@ test('a custom PUBLIC_DIR can override the embedded favicon and stylesheet', asy
       const manual = await client.fetch('https://example.com/start', { redirect: 'manual' });
       assert.equal(manual.status, 302);
       assert.equal(manual.headers.get('location'), 'https://example.com/final');
+    });
+
+    test('flags media CDNs for direct embedding', () => {
+      const { create } = loadClient(async () => bareReply({ status: 200 }));
+      const client = create('http://bare.test/bare/');
+
+      assert.equal(client.shouldBypassUrl('https://rr1---sn-x.googlevideo.com/videoplayback?id=1'), true);
+      assert.equal(client.shouldBypassUrl('https://example.com/page'), false);
+      assert.equal(
+        create('http://bare.test/bare/', { maxBytes: 0 }).shouldBypassUrl('https://rr1---sn-x.googlevideo.com/x'),
+        false,
+        'PROXY_MAX_BYTES=0 embeds nothing directly',
+      );
+    });
+
+    test('redirects files at or above maxBytes to the origin', async () => {
+      const { create } = loadClient(async (url, init) => {
+        const target = init.headers.get('x-bare-url');
+        if (target.endsWith('/big.bin')) {
+          return bareReply({
+            status: 200,
+            headers: { 'content-type': 'application/octet-stream', 'content-length': String(20 * 1024 * 1024) },
+          });
+        }
+        if (target.endsWith('/movie.mp4')) {
+          return bareReply({ status: 200, headers: { 'content-type': 'video/mp4' } });
+        }
+        return bareReply(
+          { status: 200, headers: { 'content-type': 'text/html', 'content-length': String(20 * 1024 * 1024) } },
+          '<html></html>',
+        );
+      });
+      const client = create('http://bare.test/bare/');
+
+      const big = await client.fetch('https://example.com/big.bin');
+      assert.equal(big.status, 307);
+      assert.equal(big.headers.get('location'), 'https://example.com/big.bin#__light_direct');
+
+      const movie = await client.fetch('https://example.com/movie.mp4');
+      assert.equal(movie.status, 200, 'a short stream without a length stays proxied');
+      assert.equal(movie.headers.get('location'), null);
+
+      const page = await client.fetch('https://example.com/page');
+      assert.equal(page.status, 200, 'large HTML stays proxied so its URLs keep working');
+      assert.equal(await page.text(), '<html></html>');
+    });
+
+    test('maxBytes 0 proxies everything, including googlevideo', async () => {
+      const { calls, create } = loadClient(async () =>
+        bareReply({ status: 200, headers: { 'content-type': 'video/mp4' } }, 'data'),
+      );
+      const client = create('http://bare.test/bare/', { maxBytes: 0 });
+
+      const response = await client.fetch('https://rr1---sn-x.googlevideo.com/videoplayback?id=1');
+      assert.equal(response.status, 200);
+      assert.equal(await response.text(), 'data');
+      assert.equal(calls.length, 1);
     });
   });
 

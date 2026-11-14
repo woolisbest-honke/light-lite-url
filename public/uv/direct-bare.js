@@ -15,6 +15,8 @@
   const NULL_BODY_STATUS = [101, 204, 205, 304];
   const REDIRECT_STATUS = [301, 302, 303, 307, 308];
   const MAX_REDIRECTS = 20;
+  const DEFAULT_MAX_BYTES = 10 * 1024 * 1024;
+  const DEFAULT_BYPASS_HOSTS = ['googlevideo.com'];
 
   function joinBareHeaders(headers) {
     const output = new Headers(headers);
@@ -31,7 +33,42 @@
     return output;
   }
 
-  function createDirectBare(endpoint, { fetchImpl = (...args) => fetch(...args) } = {}) {
+  // Large files and media streams are not tunneled through the proxy: the
+  // browser is told to fetch the origin URL itself. HTML is never diverted, so
+  // pages keep their rewritten URLs. maxBytes <= 0 proxies everything.
+  //
+  // UV rewrites a Location header into a proxied URL again, so size-based
+  // redirects carry BYPASS_MARK in the fragment; the service worker recognises
+  // the decoded marker and answers with a plain redirect to the clean URL.
+  const BYPASS_MARK = '__light_direct';
+
+  function isBypassHost(host, bypassHosts) {
+    return bypassHosts.some((domain) => host === domain || host.endsWith(`.${domain}`));
+  }
+
+  function shouldBypass(headersRecord, maxBytes) {
+    if (!(maxBytes > 0)) return false;
+    const headers = new Headers(headersRecord);
+    const type = (headers.get('content-type') || '').toLowerCase();
+    if (type.startsWith('text/html')) return false;
+    const length = Number(headers.get('content-length'));
+    return Number.isFinite(length) && length >= maxBytes;
+  }
+
+  function bypassResponse(url, { mark = false } = {}) {
+    const location = new URL(url.toString());
+    if (mark) location.hash = BYPASS_MARK;
+    const headers = { location: location.toString(), 'cache-control': 'no-store' };
+    const response = new Response(null, { status: 307, statusText: 'Temporary Redirect', headers });
+    response.rawHeaders = headers;
+    response.finalURL = url.toString();
+    return response;
+  }
+
+  function createDirectBare(
+    endpoint,
+    { fetchImpl = (...args) => fetch(...args), maxBytes = DEFAULT_MAX_BYTES, bypassHosts = DEFAULT_BYPASS_HOSTS } = {},
+  ) {
     const base = new URL('./v3/', endpoint);
     let cacheKey = 0;
 
@@ -72,6 +109,11 @@
         return requestOnce(new URL(location, url), method, body, requestHeaders, redirect, signal, depth + 1);
       }
 
+      if (shouldBypass(headersRecord, maxBytes)) {
+        outer.body?.cancel?.();
+        return bypassResponse(url, { mark: true });
+      }
+
       const response = new Response(NULL_BODY_STATUS.includes(status) ? undefined : outer.body, {
         status,
         statusText,
@@ -100,8 +142,13 @@
           0,
         );
       },
+      // The service worker checks this before uv.fetch so media CDNs are
+      // redirected instead of streamed through the proxy.
+      shouldBypassUrl(url) {
+        return maxBytes > 0 && isBypassHost(new URL(url).hostname, bypassHosts);
+      },
     };
   }
 
-  root.LightUrlBare = { createDirectBare, joinBareHeaders };
+  root.LightUrlBare = { createDirectBare, joinBareHeaders, shouldBypass, isBypassHost, BYPASS_MARK };
 })(typeof self !== 'undefined' ? self : globalThis);

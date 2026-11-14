@@ -26,7 +26,9 @@ let swBareMux = null;
 
 function applyTransportConfig(config) {
   direct =
-    config && config.kind === 'bare' && config.endpoint ? self.LightUrlBare.createDirectBare(config.endpoint) : null;
+    config && config.kind === 'bare' && config.endpoint
+      ? self.LightUrlBare.createDirectBare(config.endpoint, { maxBytes: config.maxBytes })
+      : null;
 }
 
 function openConfigDb() {
@@ -82,8 +84,51 @@ void readTransportConfig().then(applyTransportConfig);
 
 // --- Routing ---
 
+function decodeSource(requestUrl) {
+  const prefix = location.origin + (__uv$config.prefix || '/uv/service/');
+  if (!requestUrl.startsWith(prefix)) return null;
+  try {
+    return new URL(__uv$config.decodeUrl(requestUrl.slice(prefix.length)));
+  } catch {
+    return null;
+  }
+}
+
+function directRedirect(url) {
+  return new Response(null, {
+    status: 307,
+    statusText: 'Temporary Redirect',
+    headers: { location: url.toString(), 'cache-control': 'no-store' },
+  });
+}
+
+// Media CDNs are embedded directly when the browser is loading a media element
+// (<video>/<audio> need no CORS); MSE fetches (YouTube SABR) stay proxied
+// because googlevideo does not answer their CORS preflight. Responses that were
+// too large to proxy come back as a marked redirect (UV would re-proxy a plain
+// Location). Both are answered here, before uv.fetch.
+function directResponse(event) {
+  if (!direct?.shouldBypassUrl) return null;
+  const source = decodeSource(event.request.url);
+  if (!source) return null;
+  if (source.hash === `#${self.LightUrlBare.BYPASS_MARK}`) {
+    const clean = new URL(source.toString());
+    clean.hash = '';
+    return directRedirect(clean);
+  }
+  const destination = event.request.destination;
+  if (direct.shouldBypassUrl(source) && (destination === 'video' || destination === 'audio')) {
+    return directRedirect(source);
+  }
+  return null;
+}
+
 async function handleRequest(event) {
-  if (uv.route(event)) return await uv.fetch(event);
+  if (uv.route(event)) {
+    const redirect = directResponse(event);
+    if (redirect) return redirect;
+    return await uv.fetch(event);
+  }
   return await fetch(event.request);
 }
 

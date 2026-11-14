@@ -144,6 +144,9 @@ const DEFAULTS = {
   SHUTDOWN_TIMEOUT: '10',
   APP_NAME: 'Light-URL',
   PROXY_STUCK_TIMEOUT: '180',
+  // Responses at least this large are handed to the browser as a redirect to
+  // the origin instead of being streamed through the proxy. 0 proxies everything.
+  PROXY_MAX_BYTES: '10485760',
 };
 
 function readString(env, key) {
@@ -205,6 +208,7 @@ export function loadConfig(env = process.env) {
   const requestedWispStreamsPerHost = readInt(env, 'WISP_MAX_STREAMS_PER_HOST', '8');
   const requestedShutdownTimeout = readInt(env, 'SHUTDOWN_TIMEOUT', '10');
   const requestedStuckTimeout = readInt(env, 'PROXY_STUCK_TIMEOUT', '180');
+  const requestedProxyMaxBytes = readInt(env, 'PROXY_MAX_BYTES', '10485760');
   const logLevel = readString(env, 'LOG_LEVEL').toLowerCase();
   const publicDir = path.resolve(readString(env, 'PUBLIC_DIR'));
 
@@ -233,6 +237,7 @@ export function loadConfig(env = process.env) {
     logLevel: ['silent', 'error', 'warn', 'info', 'debug'].includes(logLevel) ? logLevel : 'info',
     shutdownTimeout: requestedShutdownTimeout > 0 ? requestedShutdownTimeout : 10,
     proxyStuckTimeout: requestedStuckTimeout >= 0 && requestedStuckTimeout <= 3600 ? requestedStuckTimeout : 180,
+    proxyMaxBytes: requestedProxyMaxBytes >= 0 ? requestedProxyMaxBytes : 10485760,
     deployTag: resolveDeployTag({ env, uvDir: path.join(publicDir, 'uv') }),
     appName: readString(env, 'APP_NAME'),
     version: process.env.npm_package_version ?? '2.0.0',
@@ -627,6 +632,7 @@ export function createApp({ config, logger = createLogger(config.logLevel) }) {
       wispEnabled: config.wispEnabled || Boolean(config.wispUrl),
       wispUrl: config.wispUrl,
       wispRelays: config.wispRelays,
+      proxyMaxBytes: config.proxyMaxBytes,
       deployTag: config.deployTag,
     });
   });
@@ -1010,6 +1016,11 @@ export function buildStatic() {
   const sourceDir = path.join(root, 'public');
   const outputDir = path.join(root, 'dist');
   const bareUrl = process.env.BARE_URL?.trim();
+  const envProxyMaxBytes = process.env.PROXY_MAX_BYTES;
+  const parsedProxyMaxBytes =
+    envProxyMaxBytes === undefined || envProxyMaxBytes === '' ? 10485760 : Number.parseInt(envProxyMaxBytes, 10);
+  const proxyMaxBytes =
+    Number.isSafeInteger(parsedProxyMaxBytes) && parsedProxyMaxBytes >= 0 ? parsedProxyMaxBytes : 10485760;
   const libcurlPackagePath = path.dirname(fileURLToPath(import.meta.resolve('libcurl.js')));
   const wispPackagePath = path.resolve(
     path.dirname(fileURLToPath(import.meta.resolve('@mercuryworkshop/wisp-js/client'))),
@@ -1170,6 +1181,7 @@ export function buildStatic() {
         wispEnabled: wispEnabled || Boolean(wispUrl),
         wispUrl,
         wispRelays: relays,
+        proxyMaxBytes,
         deployTag,
       },
       null,

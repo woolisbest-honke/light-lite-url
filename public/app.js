@@ -1395,6 +1395,8 @@ function boot() {
       type: 'light-url-transport',
       kind: active?.kind ?? 'none',
       endpoint: active?.kind === TRANSPORT_BARE ? active.url : null,
+      // undefined keeps the service worker default (10 MiB); 0 proxies everything.
+      maxBytes: Number.isSafeInteger(serverInfo?.proxyMaxBytes) ? serverInfo.proxyMaxBytes : undefined,
     });
   };
 
