@@ -14,6 +14,8 @@ Ultraviolet v3 は `uv.config.js` に接続先を持ちません。ページが�
 - **HTTP Bare**（`public/uv/direct-bare.js`）— Service Worker が Bare v3（`/bare/`）へ直接問い合わせます。ウィンドウを閉じても止まらず、動画の Range 要求も流れます。
 - **Wisp + libcurl**（`public/app.js` の既定エクスポート）— **bare-mux**（SharedWorker）経由で、WebSocket 1 本で HTTP も WebSocket も運びます。
 
+大きなファイルはプロキシを通しません。`Content-Length` が `PROXY_MAX_BYTES`（既定 10 MiB）以上のレスポンスは、ブラウザへ発生元 URL へのリダイレクトを返して**直接取得**させます（HTML は対象外）。`googlevideo.com` などのメディア CDN は `<video>` / `<audio>` からの読み込みを直接埋め込みにします（YouTube の MSE/SABR は CORS の都合でプロキシ経由のままです）。`PROXY_MAX_BYTES=0` にするとすべてプロキシします。
+
 接続先は次の順に試され、**最初に応答したところ**が使われます（設定 → 接続 に結果が出ます）。
 
 1. 自分で指定した URL（設定パネル、または `?wisp=` / `?bare=` の共有リンク）
@@ -94,6 +96,7 @@ Render、Railway、その他の Node ホストではビルドに `npm ci --omit=
 | `LOG_LEVEL`                       | `info`             | `silent` / `error` / `warn` / `info` / `debug`              |
 | `SHUTDOWN_TIMEOUT`                | `10`               | 終了を待つ秒数                                              |
 | `PROXY_STUCK_TIMEOUT`             | `180`              | 応答が止まった要求を打ち切る秒数（`0` で無効）              |
+| `PROXY_MAX_BYTES`                 | `10485760`         | これ以上のレスポンスは直接取得（`0` ですべてプロキシ）      |
 | `DEPLOY_TAG` / `DEPLOY_SECRET`    | (なし)             | キャッシュ破棄用のタグ（未指定なら `public/uv` のハッシュ） |
 | `BARE_URL`                        | (なし)             | 静的ビルドが使う Bare の `https://` URL                     |
 
