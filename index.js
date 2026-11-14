@@ -747,6 +747,13 @@ export function createApp({ config, logger = createLogger(config.logLevel) }) {
     res.type('image/svg+xml').send(faviconSvg);
   });
 
+  // Proxied pages rarely declare an icon for this origin, so browsers ask for
+  // /favicon.ico and log a 404 on every page.
+  app.get('/favicon.ico', (req, res) => {
+    res.setHeader('Cache-Control', `public, max-age=${config.staticMaxAge}`);
+    res.status(204).end();
+  });
+
   app.get(['/', '/settings'], (req, res) => {
     res.setHeader('Cache-Control', 'no-cache');
     res.sendFile(indexHtml);
