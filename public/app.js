@@ -483,7 +483,7 @@ export function initCloak({ store, doc = document, win = doc.defaultView, onToas
     event.preventDefault();
     const cloak = resolveCloak(store.get());
     applyCloak(doc, store.get());
-    onToast('タブを伪装しました');
+    onToast('タブを偽装しました');
 
     if (cloak.action === 'redirect' && cloak.url) win.location.href = cloak.url;
   };
@@ -804,7 +804,7 @@ export function initSettingsPanel({ store, sheet, scrim, toggleButton, doc = doc
 
   $('#cloak-preset', sheet)?.addEventListener('change', (event) => {
     store.set({ cloak: { preset: event.target.value } });
-    onToast(event.target.value === 'none' ? '伪装を解除しました' : '伪装設定を保存しました', { type: 'success' });
+    onToast(event.target.value === 'none' ? '偽装を解除しました' : '偽装設定を保存しました', { type: 'success' });
   });
 
   bindInput('#cloak-title', (event) => store.set({ cloak: { title: event.target.value } }));
@@ -1484,7 +1484,7 @@ function boot() {
       icon: cloak.enabled && cloak.icon ? cloak.icon : '/favicon.svg',
     });
     if (!win) toaster.error('ポップアップがブロックされました。許可してからもう一度お試しください。');
-    else toaster.success('新しいタブで伪装して開きました');
+    else toaster.success('新しいタブで偽装して開きました');
   });
 
   if (shouldAutoOpenSettings(window.location)) panel.setOpen(true);
