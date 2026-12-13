@@ -1,7 +1,8 @@
 /*global Ultraviolet*/
-// Ultraviolet v3 has no `bare` endpoint here: the worker asks bare-mux for
-// whatever transport the page installed (Wisp + libcurl, or an HTTP Bare
-// server). See public/app.js for how the transport is chosen.
+// Ultraviolet v3 has no `bare` endpoint in this config: the service worker
+// answers proxied requests with its own Bare v3 client (public/uv/direct-bare.js).
+// The page-side handler still ships its own BareClient for WebSockets, which the
+// lite build fails fast on.
 self.__uv$config = {
   prefix: '/uv/service/',
   encodeUrl: Ultraviolet.codec.xor.encode,

@@ -6,14 +6,11 @@ import { hostname, networkInterfaces } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { constants as zlibConstants } from 'node:zlib';
-import { baremuxPath } from '@mercuryworkshop/bare-mux/node';
-import { logging as wispLogging, server as wisp } from '@mercuryworkshop/wisp-js/server';
 import { createBareServer } from '@tomphttp/bare-server-node';
 import compression from 'compression';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import express from 'express';
-import { DEFAULT_WISP_RELAYS } from './public/app.js';
 
 const projectRoot = path.dirname(fileURLToPath(import.meta.url));
 const isEntrypoint = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
@@ -27,14 +24,13 @@ if (!isStaticBuild) dotenv.config({ quiet: true });
 // Two profiles, and nothing in between:
 //
 //   static      Vercel and other static hosts. `npm run build:static` publishes
-//               `dist/` (Ultraviolet + BareMux + libcurl/Wisp client) and the
-//               host serves files only. No Node runtime, so no Bare server:
-//               the frontend talks to a Bare endpoint on a server you run,
-//               either baked in with BARE_URL or chosen in the 接続 panel.
+//               `dist/` (Ultraviolet + the service worker) and the host serves
+//               files only. No Node runtime, so no Bare server: the frontend
+//               talks to a Bare endpoint on a server you run, either baked in
+//               with BARE_URL or chosen in the 接続 panel.
 //   self-hosted Node, Docker, Render, Railway, … The same process serves the
-//               frontend, mounts the Bare server (`BARE_ENABLED`) and can host
-//               the Wisp endpoint (`WISP_ENABLED`), plus crash guards,
-//               compression and graceful shutdown.
+//               frontend and mounts the Bare server (`BARE_ENABLED`), plus
+//               crash guards, compression and graceful shutdown.
 export const DEPLOYMENT_SELF_HOSTED = 'self-hosted';
 export const DEPLOYMENT_STATIC = 'static';
 
@@ -128,14 +124,6 @@ const DEFAULTS = {
   BARE_ENABLED: 'true',
   BARE_BLOCK_LOCAL: 'true',
   BARE_MAX_REQUESTS_PER_IP: '600',
-  WISP_ENABLED: 'false',
-  WISP_PREFIX: '/wisp/',
-  WISP_URL: '',
-  WISP_RELAYS: '',
-  WISP_RELAYS_ENABLED: 'true',
-  WISP_MAX_CONNECTIONS: '32',
-  WISP_MAX_STREAMS_PER_CONNECTION: '32',
-  WISP_MAX_STREAMS_PER_HOST: '8',
   CORS_ORIGIN: '*',
   TRUST_PROXY: 'false',
   COMPRESS: 'true',
@@ -172,40 +160,10 @@ function normalizePrefix(value, fallback) {
   return `/${segments.join('/')}/`;
 }
 
-function normalizeWispUrl(value) {
-  if (!value) return null;
-  try {
-    const url = new URL(value);
-    if (!['ws:', 'wss:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) return null;
-    if (!url.pathname.endsWith('/')) url.pathname += '/';
-    return url.toString();
-  } catch {
-    return null;
-  }
-}
-
-// Public Wisp relays are the last resort for a deployment that has no server of
-// its own (a bare static host). `WISP_RELAYS` replaces the built-in list,
-// `WISP_RELAYS_ENABLED=false` turns the fallback off entirely.
-export function resolveWispRelays(env = process.env) {
-  if (!readBool(env, 'WISP_RELAYS_ENABLED')) return [];
-  const raw = typeof env.WISP_RELAYS === 'string' ? env.WISP_RELAYS.trim() : '';
-  const list = raw
-    ? raw
-        .split(',')
-        .map((entry) => entry.trim())
-        .filter(Boolean)
-    : DEFAULT_WISP_RELAYS;
-  return [...new Set(list.map((entry) => normalizeWispUrl(entry)).filter(Boolean))];
-}
-
 export function loadConfig(env = process.env) {
   const requestedPort = readInt(env, 'PORT');
   const requestedMaxAge = readInt(env, 'STATIC_MAX_AGE', '3600');
   const requestedBareLimit = readInt(env, 'BARE_MAX_REQUESTS_PER_IP', '600');
-  const requestedWispConnections = readInt(env, 'WISP_MAX_CONNECTIONS', '32');
-  const requestedWispStreams = readInt(env, 'WISP_MAX_STREAMS_PER_CONNECTION', '32');
-  const requestedWispStreamsPerHost = readInt(env, 'WISP_MAX_STREAMS_PER_HOST', '8');
   const requestedShutdownTimeout = readInt(env, 'SHUTDOWN_TIMEOUT', '10');
   const requestedStuckTimeout = readInt(env, 'PROXY_STUCK_TIMEOUT', '180');
   const requestedProxyMaxBytes = readInt(env, 'PROXY_MAX_BYTES', '10485760');
@@ -220,16 +178,6 @@ export function loadConfig(env = process.env) {
     bareEnabled: readBool(env, 'BARE_ENABLED'),
     bareBlockLocal: readBool(env, 'BARE_BLOCK_LOCAL'),
     bareMaxRequestsPerIp: requestedBareLimit >= 1 && requestedBareLimit <= 1_000_000 ? requestedBareLimit : 600,
-    wispEnabled: readBool(env, 'WISP_ENABLED'),
-    wispPrefix: normalizePrefix(readString(env, 'WISP_PREFIX'), '/wisp/'),
-    wispUrl: normalizeWispUrl(readString(env, 'WISP_URL')),
-    wispRelays: resolveWispRelays(env),
-    wispMaxConnections:
-      requestedWispConnections >= 1 && requestedWispConnections <= 10_000 ? requestedWispConnections : 32,
-    wispMaxStreamsPerConnection:
-      requestedWispStreams >= 1 && requestedWispStreams <= 10_000 ? requestedWispStreams : 32,
-    wispMaxStreamsPerHost:
-      requestedWispStreamsPerHost >= 1 && requestedWispStreamsPerHost <= 10_000 ? requestedWispStreamsPerHost : 8,
     corsOrigin: readString(env, 'CORS_ORIGIN'),
     trustProxy: readBool(env, 'TRUST_PROXY'),
     compress: readBool(env, 'COMPRESS'),
@@ -240,7 +188,7 @@ export function loadConfig(env = process.env) {
     proxyMaxBytes: requestedProxyMaxBytes >= 0 ? requestedProxyMaxBytes : 10485760,
     deployTag: resolveDeployTag({ env, uvDir: path.join(publicDir, 'uv') }),
     appName: readString(env, 'APP_NAME'),
-    version: process.env.npm_package_version ?? '2.0.0',
+    version: process.env.npm_package_version ?? '3.0.0',
   };
 }
 
@@ -532,9 +480,6 @@ export function installProcessGuards(logger) {
 
 // --- HTTP application ---
 
-const libcurlAssets = new Set(['libcurl.mjs', 'libcurl.wasm', 'LICENSE']);
-// The HTTP Bare transport bare-mux loads inside its SharedWorker.
-const bareClientAssets = new Set(['index.js', 'LICENSE']);
 // Re-read on every navigation: they decide where Ultraviolet connects, so a stale
 // copy would keep pointing at an old endpoint after an upgrade.
 const NO_CACHE_UV_FILES = new Set(['sw.js', 'uv.sw.js', 'uv.config.js']);
@@ -548,18 +493,6 @@ const faviconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
 
 function inlinePageStyles(html) {
   return /<style\s+id=["']app-styles["']\s*>([\s\S]*?)<\/style>/i.exec(html)?.[1] ?? null;
-}
-
-let transportAssets;
-function resolveTransportAssets() {
-  if (!transportAssets) {
-    transportAssets = {
-      libcurl: path.dirname(fileURLToPath(import.meta.resolve('libcurl.js'))),
-      wisp: path.resolve(path.dirname(fileURLToPath(import.meta.resolve('@mercuryworkshop/wisp-js/client'))), '../..'),
-      bareClient: path.dirname(fileURLToPath(import.meta.resolve('@tomphttp/bare-client'))),
-    };
-  }
-  return transportAssets;
 }
 
 // A CSP would block the scripts injected into proxied pages.
@@ -604,14 +537,6 @@ export function createApp({ config, logger = createLogger(config.logLevel) }) {
       uptimeSeconds,
       node: process.version,
       bareServer: config.bareEnabled ? { enabled: true, prefix: config.barePrefix } : { enabled: false },
-      wispServer: config.wispEnabled
-        ? {
-            enabled: true,
-            prefix: config.wispPrefix,
-            maxConnections: config.wispMaxConnections,
-            maxStreamsPerConnection: config.wispMaxStreamsPerConnection,
-          }
-        : { enabled: false },
       deployTag: config.deployTag,
       proxy: app.locals.proxyStats?.() ?? null,
       memoryRssMb: Math.round(process.memoryUsage().rss / 1024 / 1024),
@@ -627,21 +552,11 @@ export function createApp({ config, logger = createLogger(config.logLevel) }) {
       deployment: DEPLOYMENT_SELF_HOSTED,
       barePrefix: config.barePrefix,
       bareEnabled: config.bareEnabled,
-      wispPrefix: config.wispPrefix,
-      // A configured relay counts even when no local Wisp server is mounted.
-      wispEnabled: config.wispEnabled || Boolean(config.wispUrl),
-      wispUrl: config.wispUrl,
-      wispRelays: config.wispRelays,
       proxyMaxBytes: config.proxyMaxBytes,
       deployTag: config.deployTag,
     });
   });
 
-  const {
-    libcurl: libcurlPackagePath,
-    wisp: wispPackagePath,
-    bareClient: bareClientPackagePath,
-  } = resolveTransportAssets();
   app.use(
     '/assets',
     express.static(path.join(config.publicDir, 'assets'), {
@@ -649,39 +564,6 @@ export function createApp({ config, logger = createLogger(config.logLevel) }) {
       extensions: false,
     }),
   );
-  app.use(
-    '/baremux',
-    express.static(baremuxPath, {
-      index: false,
-      maxAge: config.staticMaxAge * 1000,
-    }),
-  );
-  app.get('/libcurl/:asset', (req, res, next) => {
-    if (!libcurlAssets.has(req.params.asset)) return next();
-    res.sendFile(path.join(libcurlPackagePath, req.params.asset), { maxAge: config.staticMaxAge * 1000 }, (error) => {
-      if (error) next(error);
-    });
-  });
-  app.get('/bare-client/:asset', (req, res, next) => {
-    if (!bareClientAssets.has(req.params.asset)) return next();
-    const filePath =
-      req.params.asset === 'LICENSE'
-        ? path.resolve(bareClientPackagePath, '..', 'LICENSE')
-        : path.join(bareClientPackagePath, 'index.js');
-    res.sendFile(filePath, { maxAge: config.staticMaxAge * 1000 }, (error) => {
-      if (error) next(error);
-    });
-  });
-  app.get('/wisp-client/:asset', (req, res, next) => {
-    if (!['wisp-client.mjs', 'LICENSE'].includes(req.params.asset)) return next();
-    const filePath =
-      req.params.asset === 'LICENSE'
-        ? path.join(wispPackagePath, 'LICENSE')
-        : path.join(wispPackagePath, 'dist', 'wisp-client.mjs');
-    res.sendFile(filePath, { maxAge: config.staticMaxAge * 1000 }, (error) => {
-      if (error) next(error);
-    });
-  });
   if (config.deployTag) {
     const uvDir = path.join(config.publicDir, 'uv');
     const transformed = new Map();
@@ -797,24 +679,15 @@ export function createApp({ config, logger = createLogger(config.logLevel) }) {
   return app;
 }
 
-// --- Bare and Wisp server ---
+// --- Bare server ---
 
-export function createProxyServer({
-  config,
-  logger,
-  app,
-  barePrefix = config.barePrefix,
-  wispPrefix = config.wispPrefix,
-  installCrashGuards = true,
-}) {
+export function createProxyServer({ config, logger, app, barePrefix = config.barePrefix, installCrashGuards = true }) {
   installLargeHeaderLimit();
   const server = http.createServer({ maxHeaderSize: MAX_HTTP_HEADER_SIZE });
   server.headersTimeout = 15_000;
   server.requestTimeout = 120_000;
   server.keepAliveTimeout = 5_000;
 
-  const wispSockets = new Set();
-  if (config.wispEnabled) configureWisp(config);
   if (installCrashGuards && installProcessGuards(logger)) {
     logger.debug('installed process-level proxy crash guards');
   }
@@ -855,15 +728,6 @@ export function createProxyServer({
       guard.handleRequest(bareServer, req, res);
       return;
     }
-    if (config.wispEnabled && req.url?.startsWith(wispPrefix)) {
-      res.writeHead(426, 'Upgrade Required', {
-        'Cache-Control': 'no-store',
-        'Content-Type': 'text/plain; charset=utf-8',
-        Connection: 'close',
-      });
-      res.end('Wisp requires a WebSocket upgrade.');
-      return;
-    }
     app(req, res);
   });
 
@@ -876,32 +740,6 @@ export function createProxyServer({
       guard.handleUpgrade(bareServer, req, socket, head);
       return;
     }
-    if (config.wispEnabled && req.url?.startsWith(wispPrefix)) {
-      if (wispSockets.size >= config.wispMaxConnections) {
-        socket.end(
-          'HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nRetry-After: 5\r\n\r\nWisp capacity reached',
-        );
-        return;
-      }
-
-      wispSockets.add(socket);
-      socket.once('close', () => wispSockets.delete(socket));
-      socket.once('error', (error) => {
-        logger.debug('wisp socket error:', error.message);
-        socket.destroy();
-      });
-      try {
-        const routed = wisp.routeRequest(req, socket, head);
-        routed?.catch((error) => {
-          logger.debug('wisp route error:', error.message);
-          socket.destroy();
-        });
-      } catch (error) {
-        logger.debug('wisp route error:', error.message);
-        socket.destroy();
-      }
-      return;
-    }
     socket.end();
   });
 
@@ -911,7 +749,6 @@ export function createProxyServer({
   });
 
   server.bareServer = bareServer;
-  server.wispSockets = wispSockets;
   server.proxyGuard = guard;
   return server;
 }
@@ -925,10 +762,8 @@ export function createServer({
   const app = createApp({ config, logger });
   const server = createProxyServer({ config, logger, app, installCrashGuards });
 
-  if (!server.bareServer && !config.wispEnabled) {
-    logger.warn('Bare and Wisp servers are disabled — proxy services are unavailable');
-  } else if (!server.bareServer) {
-    logger.info('Bare disabled; the UI can use the Wisp transport when its endpoint is reachable');
+  if (!server.bareServer) {
+    logger.warn('Bare is disabled — proxy services are unavailable');
   }
 
   server.on('listening', () => {
@@ -939,15 +774,12 @@ export function createServer({
     logger.info(`  hostname http://${hostname()}:${address.port}`);
     for (const url of lanUrls(address.port)) logger.info(`  network  ${url}`);
     if (server.bareServer) logger.info(`  bare     ${config.barePrefix} (mounted)`);
-    if (config.wispEnabled) logger.info(`  wisp     ${config.wispPrefix} (Wisp v2)`);
   });
 
   let shutdownPromise;
   const shutdown = () => {
     if (shutdownPromise) return shutdownPromise;
     logger.info('shutting down…');
-    for (const socket of server.wispSockets) socket.destroy();
-    server.wispSockets.clear();
 
     shutdownPromise = new Promise((resolve) => {
       const forceExit = setTimeout(() => {
@@ -983,21 +815,6 @@ export function createServer({
   return server;
 }
 
-function configureWisp(config) {
-  wispLogging.set_level(wispLogging.WARN);
-  Object.assign(wisp.options, {
-    wisp_version: 2,
-    allow_tcp_streams: true,
-    allow_udp_streams: false,
-    allow_direct_ip: false,
-    allow_private_ips: false,
-    allow_loopback_ips: false,
-    port_whitelist: [80, 443],
-    stream_limit_total: config.wispMaxStreamsPerConnection,
-    stream_limit_per_host: config.wispMaxStreamsPerHost,
-  });
-}
-
 function lanUrls(port) {
   const urls = [];
   for (const entries of Object.values(networkInterfaces())) {
@@ -1021,12 +838,6 @@ export function buildStatic() {
     envProxyMaxBytes === undefined || envProxyMaxBytes === '' ? 10485760 : Number.parseInt(envProxyMaxBytes, 10);
   const proxyMaxBytes =
     Number.isSafeInteger(parsedProxyMaxBytes) && parsedProxyMaxBytes >= 0 ? parsedProxyMaxBytes : 10485760;
-  const libcurlPackagePath = path.dirname(fileURLToPath(import.meta.resolve('libcurl.js')));
-  const wispPackagePath = path.resolve(
-    path.dirname(fileURLToPath(import.meta.resolve('@mercuryworkshop/wisp-js/client'))),
-    '../..',
-  );
-  const bareClientPackagePath = path.dirname(fileURLToPath(import.meta.resolve('@tomphttp/bare-client')));
 
   function normalizePrefix(value, fallback) {
     const segments = String(value || fallback)
@@ -1071,48 +882,12 @@ export function buildStatic() {
     return url.toString();
   }
 
-  function resolveWispUrl(value, endpoint, enabled) {
-    // An explicit relay works even when this deployment mounts no Wisp server,
-    // which is the normal case for a static host.
-    if (value) {
-      let url;
-      try {
-        url = new URL(value);
-      } catch {
-        throw new Error('WISP_URL must be an absolute ws(s):// WebSocket URL.');
-      }
-      if (!['wss:', 'ws:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
-        throw new Error('WISP_URL must use ws(s):// and cannot contain credentials, query, or fragment.');
-      }
-      if (url.protocol !== 'wss:') {
-        throw new Error('WISP_URL must use wss:// for an external relay.');
-      }
-      url.pathname = url.pathname === '/' ? normalizePrefix(process.env.WISP_PREFIX, '/wisp/') : url.pathname;
-      url.pathname = url.pathname.endsWith('/') ? url.pathname : `${url.pathname}/`;
-      return url.toString();
-    }
-
-    if (!enabled) return null;
-    if (endpoint.startsWith('/')) return null;
-    const url = new URL(endpoint);
-    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-    url.pathname = normalizePrefix(process.env.WISP_PREFIX, '/wisp/');
-    url.search = '';
-    url.hash = '';
-    return url.toString();
-  }
-
-  const wispEnabled = !['false', '0', 'no', 'off'].includes((process.env.WISP_ENABLED ?? 'false').toLowerCase());
   const bareDisabled = ['false', '0', 'no', 'off'].includes((process.env.BARE_ENABLED ?? 'true').toLowerCase());
-  const wispOverride = process.env.WISP_URL?.trim();
   const barePathPrefix = normalizePrefix(process.env.BARE_PREFIX, '/bare/');
   const resolvedBareUrl = validateBareUrl(bareUrl, barePathPrefix);
   const barePrefix = new URL(resolvedBareUrl, 'https://light-url.invalid').pathname;
   const bareEnabled = !bareDisabled;
-  const wispPrefix = normalizePrefix(process.env.WISP_PREFIX, '/wisp/');
-  const wispUrl = resolveWispUrl(wispOverride, resolvedBareUrl, wispEnabled);
-  const sameOriginBare = !bareDisabled && !bareUrl && resolvedBareUrl.startsWith('/');
-  const relays = resolveWispRelays(process.env);
+  const sameOriginBare = bareEnabled && !bareUrl && resolvedBareUrl.startsWith('/');
   const packageInfo = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 
   fs.rmSync(outputDir, { recursive: true, force: true });
@@ -1128,36 +903,8 @@ export function buildStatic() {
     fs.writeFileSync(cssPath, pageStyles);
   }
 
-  // Always ship the Wisp client: a static deployment can be pointed at an
-  // externally hosted Wisp server from the settings panel without a rebuild.
-  const baremuxOutput = path.join(outputDir, 'baremux');
-  fs.mkdirSync(baremuxOutput, { recursive: true });
-  for (const file of ['index.mjs', 'worker.js']) {
-    fs.copyFileSync(path.join(baremuxPath, file), path.join(baremuxOutput, file));
-  }
-  fs.copyFileSync(path.resolve(baremuxPath, '..', 'LICENSE'), path.join(baremuxOutput, 'LICENSE'));
-
-  const libcurlOutput = path.join(outputDir, 'libcurl');
-  fs.mkdirSync(libcurlOutput, { recursive: true });
-  for (const file of ['libcurl.mjs', 'libcurl.wasm', 'LICENSE']) {
-    fs.copyFileSync(path.join(libcurlPackagePath, file), path.join(libcurlOutput, file));
-  }
-
-  const wispClientOutput = path.join(outputDir, 'wisp-client');
-  fs.mkdirSync(wispClientOutput, { recursive: true });
-  fs.copyFileSync(
-    path.join(wispPackagePath, 'dist', 'wisp-client.mjs'),
-    path.join(wispClientOutput, 'wisp-client.mjs'),
-  );
-  fs.copyFileSync(path.join(wispPackagePath, 'LICENSE'), path.join(wispClientOutput, 'LICENSE'));
-
-  // Ultraviolet v3 talks to bare-mux, so an HTTP Bare server is reached through
-  // a transport module instead of a `bare:` entry in uv.config.js.
-  const bareClientOutput = path.join(outputDir, 'bare-client');
-  fs.mkdirSync(bareClientOutput, { recursive: true });
-  fs.copyFileSync(path.join(bareClientPackagePath, 'index.js'), path.join(bareClientOutput, 'index.js'));
-  fs.copyFileSync(path.resolve(bareClientPackagePath, '..', 'LICENSE'), path.join(bareClientOutput, 'LICENSE'));
-
+  // Ultraviolet v3 reaches the Bare server directly from its service worker;
+  // there are no transport workers or libcurl assets to ship.
   const uvConfigPath = path.join(outputDir, 'uv', 'uv.config.js');
   const deployTag = resolveDeployTag({ env: process.env, uvDir: path.join(sourceDir, 'uv') });
   fs.writeFileSync(uvConfigPath, tagUvConfigSource(fs.readFileSync(uvConfigPath, 'utf8'), deployTag));
@@ -1174,13 +921,9 @@ export function buildStatic() {
         deployment: DEPLOYMENT_STATIC,
         barePrefix,
         bareEnabled,
-        // What Ultraviolet was baked with. A static host cannot serve Bare itself,
-        // so the 接続 panel may point the service worker somewhere else at runtime.
+        // What the service worker was baked with. A static host cannot serve
+        // Bare itself, so the 接続 panel may point it somewhere else at runtime.
         bareUrl: bareEnabled ? resolvedBareUrl : null,
-        wispPrefix,
-        wispEnabled: wispEnabled || Boolean(wispUrl),
-        wispUrl,
-        wispRelays: relays,
         proxyMaxBytes,
         deployTag,
       },
@@ -1190,18 +933,14 @@ export function buildStatic() {
   );
 
   const bareTarget = bareDisabled ? 'disabled' : sameOriginBare ? `${resolvedBareUrl} (same origin)` : resolvedBareUrl;
-  console.log(
-    `Static frontend built in dist/ (Bare: ${bareTarget}; Wisp: ${
-      wispUrl ?? (wispEnabled ? 'same-origin' : 'disabled')
-    }; relays: ${relays.length}; cache tag: ${deployTag ?? 'none'})`,
-  );
+  console.log(`Static frontend built in dist/ (Bare: ${bareTarget}; cache tag: ${deployTag ?? 'none'})`);
 
-  // Vercel and friends only serve files. Without an absolute BARE_URL this origin
-  // answers nothing, so the frontend falls back to the public Wisp relays.
-  if (!bareDisabled && sameOriginBare && !wispUrl && !relays.length) {
+  // Vercel and friends only serve files. Without an absolute BARE_URL this
+  // origin answers nothing, so the site asks for one in 設定 → 接続.
+  if (sameOriginBare) {
     console.warn(
-      'This build has no reachable endpoint of its own: BARE_URL is a same-origin path, no WISP_URL is set ' +
-        'and the public relays are disabled. Set BARE_URL=https://your-server.example/bare/ or WISP_URL=wss://…',
+      'This static build has no Bare server of its own. Set BARE_URL=https://your-server.example/bare/ ' +
+        'at build time, or use ?bare= / 設定 → 接続 in the browser.',
     );
   }
 }

@@ -21,13 +21,6 @@
       "headers": [{ "key": "Cache-Control", "value": "public, max-age=60, s-maxage=300, stale-while-revalidate=60" }]
     },
     {
-      "source": "/libcurl/libcurl.wasm",
-      "headers": [
-        { "key": "Content-Type", "value": "application/wasm" },
-        { "key": "Cache-Control", "value": "public, max-age=3600, must-revalidate" }
-      ]
-    },
-    {
       "source": "/uv/sw.js",
       "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
     },

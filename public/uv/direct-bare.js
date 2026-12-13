@@ -33,14 +33,16 @@
     return output;
   }
 
-  // Large files and media streams are not tunneled through the proxy: the
-  // browser is told to fetch the origin URL itself. HTML is never diverted, so
-  // pages keep their rewritten URLs. maxBytes <= 0 proxies everything.
+  // Large media is not tunneled through the proxy: the browser is told to fetch
+  // the origin URL itself. Only element-loadable media (video, audio, image) is
+  // diverted; HTML, scripts, JSON, and fonts stay proxied so rewritten URLs and
+  // CORS keep working. maxBytes <= 0 proxies everything.
   //
   // UV rewrites a Location header into a proxied URL again, so size-based
   // redirects carry BYPASS_MARK in the fragment; the service worker recognises
   // the decoded marker and answers with a plain redirect to the clean URL.
   const BYPASS_MARK = '__light_direct';
+  const BYPASS_TYPES = /^(video|audio|image)\//;
 
   function isBypassHost(host, bypassHosts) {
     return bypassHosts.some((domain) => host === domain || host.endsWith(`.${domain}`));
@@ -50,7 +52,7 @@
     if (!(maxBytes > 0)) return false;
     const headers = new Headers(headersRecord);
     const type = (headers.get('content-type') || '').toLowerCase();
-    if (type.startsWith('text/html')) return false;
+    if (!BYPASS_TYPES.test(type)) return false;
     const length = Number(headers.get('content-length'));
     return Number.isFinite(length) && length >= maxBytes;
   }

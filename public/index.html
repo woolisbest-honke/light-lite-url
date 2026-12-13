@@ -4,30 +4,23 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="title" content="Light-URL" />
-    <meta name="description" content="Light-URL — シンプルで高速、カスタマイズ可能なウェブプロキシ。" />
+    <meta name="description" content="Light-URL — Ultraviolet と Bare だけで動く軽量ウェブプロキシ。" />
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#7c5cff" />
-    <meta name="light-url-settings-key" content="light-url:settings:v2" />
     <meta name="referrer" content="no-referrer" />
     <title>Light-URL</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <style id="app-styles">
       :root {
         --accent: #7c5cff;
-        --accent-2: color-mix(in oklab, var(--accent) 45%, #4cc9f0);
-        --accent-soft: color-mix(in oklab, var(--accent) 18%, transparent);
-        --accent-strong: color-mix(in oklab, var(--accent) 80%, #ffffff);
-
+        --accent-2: #33d6ff;
         --radius-sm: 10px;
         --radius-md: 16px;
         --radius-lg: 24px;
         --radius-pill: 999px;
-
         --font:
           'Inter', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', 'Noto Sans JP', 'Yu Gothic UI', system-ui,
           -apple-system, 'Segoe UI', sans-serif;
-        --font-mono: ui-monospace, 'SFMono-Regular', 'Cascadia Mono', Menlo, monospace;
-
         --ease: cubic-bezier(0.22, 1, 0.36, 1);
         --sheet-width: min(420px, 100vw);
       }
@@ -35,14 +28,13 @@
       :root[data-theme='dark'] {
         --bg: #08090f;
         --bg-elevated: #101220;
-        --surface: rgb(255 255 255 / 0.045);
+        --surface: rgb(255 255 255 / 0.05);
         --surface-strong: rgb(255 255 255 / 0.09);
         --border: rgb(255 255 255 / 0.09);
         --border-strong: rgb(255 255 255 / 0.16);
         --text: #ecedf6;
         --text-muted: #9aa1b8;
         --shadow: 0 24px 60px rgb(0 0 0 / 0.55);
-        --aurora-opacity: 0.55;
       }
 
       :root[data-theme='light'] {
@@ -55,7 +47,6 @@
         --text: #14161f;
         --text-muted: #5b6172;
         --shadow: 0 24px 60px rgb(20 22 40 / 0.14);
-        --aurora-opacity: 0.35;
       }
 
       *,
@@ -75,42 +66,32 @@
 
       body {
         font-family: var(--font);
-        background: var(--bg);
         color: var(--text);
         line-height: 1.6;
+        background:
+          radial-gradient(60% 45% at 50% -10%, rgb(124 92 255 / 0.22), transparent 70%),
+          radial-gradient(45% 40% at 90% 10%, rgb(51 214 255 / 0.12), transparent 70%), var(--bg);
+        background-attachment: fixed;
         -webkit-font-smoothing: antialiased;
-        text-rendering: optimizeLegibility;
         overflow-x: hidden;
         transition:
-          background-color 0.4s var(--ease),
-          color 0.4s var(--ease);
+          background-color 0.3s var(--ease),
+          color 0.3s var(--ease);
       }
 
       body.sheet-open {
         overflow: hidden;
       }
 
-      img,
-      svg {
-        display: block;
-        max-width: 100%;
+      a {
+        color: inherit;
       }
 
       button,
       input,
-      select,
-      textarea {
+      select {
         font: inherit;
         color: inherit;
-      }
-
-      a {
-        color: var(--accent-strong);
-      }
-
-      :focus-visible {
-        outline: 2px solid var(--accent);
-        outline-offset: 2px;
       }
 
       .visually-hidden {
@@ -118,7 +99,6 @@
         width: 1px;
         height: 1px;
         padding: 0;
-        margin: -1px;
         overflow: hidden;
         clip: rect(0 0 0 0);
         white-space: nowrap;
@@ -127,147 +107,49 @@
 
       .skip-link {
         position: absolute;
-        inset-inline-start: 1rem;
-        inset-block-start: -100px;
+        top: -4rem;
+        left: 1rem;
         z-index: 100;
-        padding: 0.6rem 1rem;
-        border-radius: var(--radius-pill);
+        padding: 0.5rem 0.9rem;
+        border-radius: var(--radius-sm);
         background: var(--accent);
         color: #fff;
         text-decoration: none;
-        transition: inset-block-start 0.2s var(--ease);
       }
 
       .skip-link:focus {
-        inset-block-start: 1rem;
-      }
-
-      .backdrop {
-        position: fixed;
-        inset: 0;
-        z-index: -1;
-        overflow: hidden;
-        background: radial-gradient(120% 80% at 50% -10%, var(--accent-soft), transparent 60%), var(--bg);
-      }
-
-      .backdrop__image {
-        position: absolute;
-        inset: -5%;
-        background-size: cover;
-        background-position: center;
-        background-repeat: no-repeat;
-        opacity: 0;
-        transition: opacity 0.5s var(--ease);
-      }
-
-      :root[data-background='image'] .backdrop__image {
-        opacity: 1;
-      }
-
-      :root[data-background='image'] .backdrop::after {
-        content: '';
-        position: absolute;
-        inset: 0;
-        background: color-mix(in oklab, var(--bg) 55%, transparent);
-      }
-
-      .aurora {
-        position: absolute;
-        inset: 0;
-        opacity: var(--aurora-opacity);
-        transition: opacity 0.5s var(--ease);
-      }
-
-      :root[data-background='none'] .aurora,
-      :root[data-background='image'] .aurora {
-        opacity: 0;
-      }
-
-      .aurora__blob {
-        position: absolute;
-        width: 46vmax;
-        height: 46vmax;
-        border-radius: 50%;
-        filter: blur(90px);
-        will-change: transform;
-      }
-
-      .aurora__blob--1 {
-        inset-block-start: -12vmax;
-        inset-inline-start: -8vmax;
-        background: var(--accent);
-        animation: drift-1 26s ease-in-out infinite alternate;
-      }
-
-      .aurora__blob--2 {
-        inset-block-end: -18vmax;
-        inset-inline-end: -10vmax;
-        background: var(--accent-2);
-        animation: drift-2 32s ease-in-out infinite alternate;
-      }
-
-      .aurora__blob--3 {
-        inset-block-start: 30%;
-        inset-inline-start: 40%;
-        width: 30vmax;
-        height: 30vmax;
-        background: color-mix(in oklab, var(--accent) 55%, #ff5c8a);
-        animation: drift-3 38s ease-in-out infinite alternate;
-      }
-
-      @keyframes drift-1 {
-        to {
-          transform: translate3d(18vw, 12vh, 0) scale(1.15);
-        }
-      }
-
-      @keyframes drift-2 {
-        to {
-          transform: translate3d(-14vw, -10vh, 0) scale(1.2);
-        }
-      }
-
-      @keyframes drift-3 {
-        to {
-          transform: translate3d(-22vw, 16vh, 0) scale(0.85);
-        }
+        top: 1rem;
       }
 
       .topbar {
-        position: sticky;
-        inset-block-start: 0;
-        z-index: 10;
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 1rem;
-        padding: 1rem clamp(1rem, 4vw, 2.5rem);
+        max-width: 980px;
+        margin: 0 auto;
+        padding: 1.4rem 1.5rem;
       }
 
       .brand {
         display: inline-flex;
         align-items: center;
         gap: 0.65rem;
-        color: var(--text);
         text-decoration: none;
-        font-weight: 650;
+        font-weight: 700;
         letter-spacing: -0.01em;
       }
 
       .brand__mark {
-        width: 30px;
-        height: 30px;
-        border-radius: 9px;
-        box-shadow: 0 6px 18px var(--accent-soft);
-      }
-
-      .brand__name {
-        font-size: 1.05rem;
+        width: 34px;
+        height: 34px;
+        border-radius: 10px;
+        box-shadow: 0 8px 24px rgb(124 92 255 / 0.35);
       }
 
       .brand__name em {
         font-style: normal;
-        color: var(--text-muted);
+        color: var(--accent-2);
       }
 
       .topbar__actions {
@@ -278,19 +160,21 @@
       .icon-button {
         display: inline-grid;
         place-items: center;
-        width: 40px;
-        height: 40px;
-        border-radius: var(--radius-pill);
+        width: 42px;
+        height: 42px;
         border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
         background: var(--surface);
-        color: var(--text-muted);
         cursor: pointer;
-        backdrop-filter: blur(12px);
         transition:
-          transform 0.2s var(--ease),
-          color 0.2s var(--ease),
-          border-color 0.2s var(--ease),
-          background-color 0.2s var(--ease);
+          background-color 0.2s var(--ease),
+          border-color 0.2s var(--ease);
+      }
+
+      .icon-button:hover,
+      .icon-button:focus-visible {
+        background: var(--surface-strong);
+        border-color: var(--border-strong);
       }
 
       .icon-button svg {
@@ -299,83 +183,60 @@
         fill: currentColor;
       }
 
-      .icon-button:hover {
-        color: var(--text);
-        border-color: var(--border-strong);
-        background: var(--surface-strong);
-        transform: translateY(-1px);
-      }
-
-      .icon-button:active {
-        transform: translateY(0) scale(0.96);
-      }
-
       .hero {
-        min-height: calc(100svh - 140px);
         display: flex;
         flex-direction: column;
         align-items: center;
-        justify-content: center;
-        gap: 1.15rem;
-        padding: 2rem clamp(1rem, 5vw, 2.5rem) 4rem;
+        max-width: 760px;
+        margin: 0 auto;
+        padding: clamp(2.5rem, 12vh, 7rem) 1.5rem 4rem;
         text-align: center;
       }
 
       .hero__title {
-        font-size: clamp(2.6rem, 9vw, 5rem);
-        line-height: 1.05;
-        font-weight: 700;
-        letter-spacing: -0.04em;
+        font-size: clamp(2.4rem, 6vw, 3.6rem);
+        line-height: 1.1;
+        letter-spacing: -0.03em;
+      }
+
+      .hero__title span {
         background: linear-gradient(120deg, var(--text) 25%, var(--accent) 60%, var(--accent-2));
         -webkit-background-clip: text;
         background-clip: text;
         color: transparent;
-        animation: rise 0.7s var(--ease) both;
-      }
-
-      .hero__title span {
-        opacity: 0.55;
       }
 
       .hero__subtitle {
+        margin-top: 0.9rem;
         color: var(--text-muted);
-        font-size: clamp(0.95rem, 2.4vw, 1.05rem);
-        animation: rise 0.7s 0.08s var(--ease) both;
-      }
-
-      @keyframes rise {
-        from {
-          opacity: 0;
-          transform: translateY(14px);
-        }
       }
 
       .omnibox {
         display: flex;
         align-items: center;
-        gap: 0.5rem;
-        width: min(680px, 100%);
-        padding: 0.45rem 0.45rem 0.45rem 1rem;
+        width: 100%;
+        margin-top: 2rem;
+        padding: 0.5rem;
+        border: 1px solid var(--border-strong);
         border-radius: var(--radius-pill);
-        border: 1px solid var(--border);
-        background: var(--surface);
-        backdrop-filter: blur(18px) saturate(140%);
+        background: var(--bg-elevated);
         box-shadow: var(--shadow);
         transition:
-          border-color 0.25s var(--ease),
-          box-shadow 0.25s var(--ease);
-        animation: rise 0.7s 0.16s var(--ease) both;
+          border-color 0.2s var(--ease),
+          box-shadow 0.2s var(--ease);
       }
 
       .omnibox:focus-within {
-        border-color: color-mix(in oklab, var(--accent) 55%, transparent);
+        border-color: var(--accent);
         box-shadow:
-          var(--shadow),
-          0 0 0 4px color-mix(in oklab, var(--accent) 18%, transparent);
+          0 0 0 4px rgb(124 92 255 / 0.16),
+          var(--shadow);
       }
 
       .omnibox__icon {
-        flex: none;
+        display: inline-grid;
+        place-items: center;
+        padding-inline: 0.65rem 0.35rem;
         color: var(--text-muted);
       }
 
@@ -386,46 +247,45 @@
       }
 
       .omnibox__engine {
-        flex: none;
-        max-width: 132px;
-        padding: 0.45rem 0.4rem;
+        appearance: none;
         border: 0;
         border-inline-end: 1px solid var(--border);
-        border-radius: 0;
         background: transparent;
+        padding: 0.45rem 1.6rem 0.45rem 0.6rem;
         color: var(--text-muted);
-        font-size: 0.85rem;
         cursor: pointer;
+        max-width: 9.5rem;
+        background-image:
+          linear-gradient(45deg, transparent 50%, currentColor 50%),
+          linear-gradient(135deg, currentColor 50%, transparent 50%);
+        background-position:
+          calc(100% - 13px) 55%,
+          calc(100% - 8px) 55%;
+        background-size: 5px 5px;
+        background-repeat: no-repeat;
       }
 
       .omnibox__input {
         flex: 1;
         min-width: 0;
-        padding: 0.7rem 0.25rem;
         border: 0;
+        outline: 0;
         background: transparent;
-        outline: none;
+        padding: 0.45rem 0.7rem;
         font-size: 1rem;
       }
 
-      .omnibox__input::placeholder {
-        color: var(--text-muted);
-      }
-
       .omnibox__submit {
-        flex: none;
         display: inline-grid;
         place-items: center;
-        width: 42px;
-        height: 42px;
+        width: 44px;
+        height: 44px;
+        flex: none;
         border: 0;
         border-radius: var(--radius-pill);
         background: linear-gradient(135deg, var(--accent), var(--accent-2));
         color: #fff;
         cursor: pointer;
-        transition:
-          transform 0.2s var(--ease),
-          filter 0.2s var(--ease);
       }
 
       .omnibox__submit svg {
@@ -434,17 +294,9 @@
         fill: currentColor;
       }
 
-      .omnibox__submit:hover {
-        filter: brightness(1.08);
-        transform: translateX(2px);
-      }
-
-      .omnibox__submit:active {
-        transform: scale(0.95);
-      }
-
       .status {
-        min-height: 1.4em;
+        min-height: 1.6rem;
+        margin-top: 1rem;
         color: var(--text-muted);
         font-size: 0.9rem;
       }
@@ -453,47 +305,40 @@
         display: flex;
         flex-wrap: wrap;
         justify-content: center;
-        gap: 0.5rem 1.25rem;
+        gap: 0.5rem 1.4rem;
+        margin-top: 1.2rem;
         padding: 0;
         list-style: none;
         color: var(--text-muted);
         font-size: 0.82rem;
-        animation: rise 0.7s 0.24s var(--ease) both;
       }
 
       kbd {
-        font-family: var(--font-mono);
-        font-size: 0.78em;
-        padding: 0.15em 0.45em;
+        padding: 0.08rem 0.4rem;
+        border: 1px solid var(--border);
         border-radius: 6px;
-        border: 1px solid var(--border-strong);
-        border-block-end-width: 2px;
         background: var(--surface);
+        font-family: inherit;
+        font-size: 0.78rem;
       }
 
       .footer {
         display: flex;
         flex-wrap: wrap;
-        align-items: center;
         justify-content: center;
-        gap: 0.5rem;
-        padding: 1.25rem 1rem 2rem;
+        align-items: center;
+        gap: 0.55rem;
+        padding: 1.5rem;
         color: var(--text-muted);
         font-size: 0.82rem;
       }
 
       .footer a {
-        color: inherit;
         text-decoration: none;
-        border-block-end: 1px solid var(--border-strong);
       }
 
       .footer a:hover {
         color: var(--text);
-      }
-
-      .footer__dot {
-        opacity: 0.5;
       }
 
       .scrim {
@@ -501,126 +346,116 @@
         inset: 0;
         z-index: 40;
         background: rgb(4 5 10 / 0.55);
-        backdrop-filter: blur(3px);
-        animation: fade 0.25s var(--ease);
-      }
-
-      @keyframes fade {
-        from {
-          opacity: 0;
-        }
+        backdrop-filter: blur(2px);
       }
 
       .sheet {
         position: fixed;
-        inset-block: 0;
-        inset-inline-end: 0;
+        top: 0;
+        right: 0;
         z-index: 50;
         display: flex;
         flex-direction: column;
         width: var(--sheet-width);
-        background: var(--bg-elevated);
+        height: 100%;
         border-inline-start: 1px solid var(--border);
+        background: var(--bg-elevated);
         box-shadow: var(--shadow);
-        transform: translateX(100%);
-        visibility: hidden;
-        transition:
-          transform 0.35s var(--ease),
-          visibility 0.35s var(--ease);
+        transform: translateX(102%);
+        transition: transform 0.32s var(--ease);
       }
 
       .sheet[data-open='true'] {
         transform: translateX(0);
-        visibility: visible;
       }
 
       .sheet__header {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 1rem;
-        padding: 1.1rem 1.25rem;
+        padding: 1.1rem 1.4rem;
         border-block-end: 1px solid var(--border);
       }
 
       .sheet__header h2 {
         font-size: 1.1rem;
-        font-weight: 650;
       }
 
       .sheet__body {
         flex: 1;
         overflow-y: auto;
-        padding: 1.25rem;
-        display: flex;
-        flex-direction: column;
-        gap: 1.75rem;
-        scrollbar-width: thin;
+        padding: 1.2rem 1.4rem 2.4rem;
+      }
+
+      .field-group {
+        padding-block: 1.1rem;
+        border-block-end: 1px solid var(--border);
+      }
+
+      .field-group:last-child {
+        border-block-end: 0;
       }
 
       .field-group h3 {
-        font-size: 0.78rem;
-        font-weight: 650;
-        letter-spacing: 0.09em;
+        margin-block-end: 0.8rem;
+        font-size: 0.82rem;
+        font-weight: 600;
+        letter-spacing: 0.08em;
         text-transform: uppercase;
         color: var(--text-muted);
-        margin-block-end: 0.9rem;
       }
 
       .field {
-        display: flex;
-        flex-direction: column;
-        gap: 0.5rem;
-        margin-block-end: 1.1rem;
+        margin-block-start: 1rem;
       }
 
-      .field:last-child {
-        margin-block-end: 0;
+      .field:first-of-type {
+        margin-block-start: 0;
       }
 
       .field--row {
-        flex-direction: row;
+        display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 1rem;
       }
 
       .field__label {
-        font-size: 0.92rem;
+        display: block;
+        margin-block-end: 0.35rem;
+        font-size: 0.9rem;
+      }
+
+      .field--row .field__label {
+        margin-block-end: 0;
       }
 
       .field__hint {
-        font-size: 0.82rem;
+        margin-block-start: 0.4rem;
         color: var(--text-muted);
-        margin-block: -0.25rem 0.9rem;
+        font-size: 0.8rem;
       }
 
       .field__hint[data-tone='ok'] {
-        color: color-mix(in oklab, #3ddc97 80%, var(--text-muted));
+        color: #3ddc97;
       }
 
       .field__hint[data-tone='error'] {
-        color: color-mix(in oklab, #ff6b4a 85%, var(--text-muted));
-      }
-
-      .row {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.5rem;
-        align-items: center;
+        color: #ff6b6b;
       }
 
       .segmented {
-        display: inline-flex;
+        display: flex;
         padding: 3px;
-        border-radius: var(--radius-pill);
         border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
         background: var(--surface);
-        gap: 2px;
       }
 
       .segmented__option {
+        position: relative;
         flex: 1;
+        text-align: center;
       }
 
       .segmented__option input {
@@ -631,249 +466,162 @@
 
       .segmented__option span {
         display: block;
-        padding: 0.4rem 0.85rem;
-        border-radius: var(--radius-pill);
-        font-size: 0.85rem;
+        padding: 0.45rem 0.4rem;
+        border-radius: 8px;
         color: var(--text-muted);
-        text-align: center;
+        font-size: 0.86rem;
         cursor: pointer;
-        transition:
-          background-color 0.2s var(--ease),
-          color 0.2s var(--ease);
       }
 
       .segmented__option input:checked + span {
-        background: linear-gradient(135deg, var(--accent), var(--accent-2));
-        color: #fff;
+        background: var(--surface-strong);
+        color: var(--text);
       }
 
       .segmented__option input:focus-visible + span {
         outline: 2px solid var(--accent);
-        outline-offset: 2px;
+        outline-offset: 1px;
       }
 
-      .swatches {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.5rem;
-        align-items: center;
-      }
-
-      .swatch {
-        width: 30px;
-        height: 30px;
-        border-radius: 50%;
-        border: 2px solid transparent;
-        background: var(--swatch);
-        cursor: pointer;
-        transition:
-          transform 0.2s var(--ease),
-          border-color 0.2s var(--ease);
-      }
-
-      .swatch:hover {
-        transform: scale(1.12);
-      }
-
-      .swatch[aria-pressed='true'] {
-        border-color: var(--text);
-      }
-
-      .color-input {
-        width: 34px;
-        height: 34px;
-        padding: 0;
-        border: 1px solid var(--border);
-        border-radius: 50%;
-        background: var(--surface);
-        cursor: pointer;
-      }
-
-      .text-input,
       .select,
-      .file-input {
+      .text-input {
         width: 100%;
-        padding: 0.6rem 0.75rem;
-        border-radius: var(--radius-sm);
+        padding: 0.55rem 0.7rem;
         border: 1px solid var(--border);
-        background: var(--surface);
-        font-size: 0.92rem;
-        transition: border-color 0.2s var(--ease);
-      }
-
-      .text-input:focus,
-      .select:focus {
-        border-color: color-mix(in oklab, var(--accent) 60%, transparent);
-        outline: none;
-      }
-
-      .select {
-        cursor: pointer;
-      }
-
-      input[type='range'] {
-        width: 100%;
-        accent-color: var(--accent);
-      }
-
-      .file-input::file-selector-button {
-        margin-inline-end: 0.6rem;
-        padding: 0.4rem 0.8rem;
         border-radius: var(--radius-sm);
-        border: 1px solid var(--border-strong);
-        background: var(--surface-strong);
-        color: var(--text);
-        cursor: pointer;
+        background: var(--surface);
+        outline: 0;
+      }
+
+      .select:focus-visible,
+      .text-input:focus-visible {
+        border-color: var(--accent);
+        box-shadow: 0 0 0 3px rgb(124 92 255 / 0.16);
+      }
+
+      .row {
+        display: flex;
+        gap: 0.5rem;
+      }
+
+      .row .text-input {
+        flex: 1;
+        min-width: 0;
       }
 
       .button {
-        padding: 0.5rem 0.95rem;
-        border-radius: var(--radius-sm);
+        flex: none;
+        padding: 0.55rem 0.9rem;
         border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
         background: var(--surface);
-        color: var(--text);
-        font-size: 0.88rem;
         cursor: pointer;
-        transition:
-          background-color 0.2s var(--ease),
-          border-color 0.2s var(--ease),
-          transform 0.15s var(--ease);
       }
 
       .button:hover {
         background: var(--surface-strong);
-        border-color: var(--border-strong);
-      }
-
-      .button:active {
-        transform: scale(0.98);
-      }
-
-      .button--ghost {
-        background: transparent;
       }
 
       .button--danger {
-        border-color: color-mix(in oklab, #ff5c5c 45%, transparent);
-        color: #ff8080;
-      }
-
-      .button--danger:hover {
-        background: color-mix(in oklab, #ff5c5c 15%, transparent);
-      }
-
-      .button.is-listening {
-        border-color: var(--accent);
-        color: var(--accent-strong);
-        animation: pulse 1.4s ease-in-out infinite;
-      }
-
-      @keyframes pulse {
-        50% {
-          box-shadow: 0 0 0 6px color-mix(in oklab, var(--accent) 16%, transparent);
-        }
+        border-color: rgb(255 92 92 / 0.4);
+        color: #ff6b6b;
       }
 
       .switch {
-        position: relative;
-        flex: none;
-        width: 44px;
-        height: 26px;
         appearance: none;
+        position: relative;
+        width: 44px;
+        height: 24px;
+        flex: none;
         border-radius: var(--radius-pill);
-        border: 1px solid var(--border);
-        background: var(--surface);
+        background: var(--surface-strong);
         cursor: pointer;
-        transition: background-color 0.25s var(--ease);
+        transition: background-color 0.2s var(--ease);
       }
 
       .switch::after {
         content: '';
         position: absolute;
-        inset-block-start: 2px;
-        inset-inline-start: 2px;
-        width: 20px;
-        height: 20px;
+        top: 3px;
+        left: 3px;
+        width: 18px;
+        height: 18px;
         border-radius: 50%;
-        background: var(--text-muted);
-        transition:
-          transform 0.25s var(--ease),
-          background-color 0.25s var(--ease);
+        background: #fff;
+        transition: transform 0.2s var(--ease);
       }
 
       .switch:checked {
         background: linear-gradient(135deg, var(--accent), var(--accent-2));
-        border-color: transparent;
       }
 
       .switch:checked::after {
-        transform: translateX(18px);
-        background: #fff;
+        transform: translateX(20px);
       }
 
       .toast-stack {
         position: fixed;
-        inset-inline: 0;
-        inset-block-end: 1.25rem;
+        bottom: 1.2rem;
+        left: 50%;
         z-index: 60;
         display: flex;
         flex-direction: column;
-        align-items: center;
         gap: 0.5rem;
+        width: min(360px, calc(100vw - 2rem));
+        transform: translateX(-50%);
         pointer-events: none;
       }
 
       .toast {
-        pointer-events: auto;
-        max-width: min(460px, 92vw);
-        padding: 0.65rem 1rem;
-        border-radius: var(--radius-pill);
+        padding: 0.7rem 1rem;
         border: 1px solid var(--border-strong);
+        border-radius: var(--radius-sm);
         background: var(--bg-elevated);
         box-shadow: var(--shadow);
         font-size: 0.88rem;
         opacity: 0;
-        transform: translateY(10px) scale(0.97);
+        transform: translateY(8px);
         transition:
-          opacity 0.25s var(--ease),
-          transform 0.25s var(--ease);
+          opacity 0.2s var(--ease),
+          transform 0.2s var(--ease);
+        pointer-events: auto;
+        cursor: pointer;
       }
 
       .toast--visible {
         opacity: 1;
-        transform: translateY(0) scale(1);
+        transform: translateY(0);
       }
 
       .toast--success {
-        border-color: color-mix(in oklab, #3ddc97 45%, var(--border));
+        border-color: rgb(61 220 151 / 0.5);
       }
 
       .toast--error {
-        border-color: color-mix(in oklab, #ff5c5c 55%, var(--border));
+        border-color: rgb(255 107 107 / 0.6);
       }
 
       @media (max-width: 640px) {
+        .topbar {
+          padding: 1rem;
+        }
+
+        .hero {
+          padding-block-start: 3rem;
+        }
+
         .omnibox {
           flex-wrap: wrap;
-          border-radius: var(--radius-lg);
-          padding: 0.6rem;
+          border-radius: var(--radius-md);
         }
 
         .omnibox__engine {
           order: 3;
-          max-width: none;
           flex: 1 1 100%;
+          max-width: none;
           border-inline-end: 0;
           border-block-start: 1px solid var(--border);
-          padding-block-start: 0.6rem;
-        }
-
-        .omnibox__input {
-          flex: 1 1 60%;
-        }
-
-        .quick-hints {
-          display: none;
+          margin-block-start: 0.3rem;
         }
       }
 
@@ -889,32 +637,19 @@
     </style>
     <script>
       try {
-        const settingsKey =
-          document.querySelector('meta[name="light-url-settings-key"]')?.content || 'light-url:settings:v2';
-        const saved = JSON.parse(localStorage.getItem(settingsKey) || '{}');
+        const saved = JSON.parse(localStorage.getItem('light-url:settings:v2') || '{}');
         const theme = saved.theme || 'dark';
         const resolved =
           theme === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : theme;
         const root = document.documentElement;
-        root.dataset.theme = resolved;
-        root.style.colorScheme = resolved;
-        if (saved.accent) root.style.setProperty('--accent', saved.accent);
-        if (saved.background && saved.background.mode) root.dataset.background = saved.background.mode;
+        root.dataset.theme = resolved === 'light' ? 'light' : 'dark';
+        root.style.colorScheme = root.dataset.theme;
       } catch {}
     </script>
     <script type="module" src="/app.js"></script>
   </head>
 
   <body>
-    <div class="backdrop" aria-hidden="true">
-      <div class="backdrop__image" data-backdrop-image></div>
-      <div class="aurora">
-        <span class="aurora__blob aurora__blob--1"></span>
-        <span class="aurora__blob aurora__blob--2"></span>
-        <span class="aurora__blob aurora__blob--3"></span>
-      </div>
-    </div>
-
     <a class="skip-link" href="#omnibox-input">検索バーへ移動</a>
 
     <header class="topbar">
@@ -922,8 +657,8 @@
         <svg class="brand__mark" viewBox="0 0 64 64" aria-hidden="true">
           <defs>
             <linearGradient id="brandGradient" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stop-color="var(--accent)" />
-              <stop offset="1" stop-color="var(--accent-2)" />
+              <stop offset="0" stop-color="#7c5cff" />
+              <stop offset="1" stop-color="#33d6ff" />
             </linearGradient>
           </defs>
           <rect width="64" height="64" rx="16" fill="url(#brandGradient)" />
@@ -933,20 +668,6 @@
       </a>
 
       <nav class="topbar__actions" aria-label="メイン操作">
-        <button
-          type="button"
-          class="icon-button"
-          data-action="cloak"
-          title="このタブを偽装する"
-          aria-label="このタブを偽装する"
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path
-              d="M12 5c-5 0-9 4.5-10 7 1 2.5 5 7 10 7s9-4.5 10-7c-1-2.5-5-7-10-7Zm0 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8Z"
-            />
-            <path d="M4 4l16 16" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" />
-          </svg>
-        </button>
         <button
           type="button"
           class="icon-button"
@@ -1022,7 +743,7 @@
 
     <div class="scrim" id="settings-scrim" hidden></div>
 
-    <aside id="settings-sheet" class="sheet" aria-hidden="true" aria-label="設定" role="dialog">
+    <aside id="settings-sheet" class="sheet" data-open="false" aria-hidden="true" aria-label="設定" role="dialog">
       <header class="sheet__header">
         <h2>設定</h2>
         <button type="button" class="icon-button" data-action="close-settings" aria-label="設定を閉じる">
@@ -1036,7 +757,7 @@
 
       <div class="sheet__body">
         <section class="field-group">
-          <h3>外観</h3>
+          <h3>表示</h3>
 
           <div class="field">
             <span class="field__label" id="theme-label">テーマ</span>
@@ -1054,87 +775,6 @@
                 <span>システム</span>
               </label>
             </div>
-          </div>
-
-          <div class="field">
-            <label class="field__label" for="accent-custom">アクセントカラー</label>
-            <div class="swatches">
-              <button
-                type="button"
-                class="swatch"
-                data-accent="#7c5cff"
-                style="--swatch: #7c5cff"
-                aria-label="バイオレット"
-              ></button>
-              <button
-                type="button"
-                class="swatch"
-                data-accent="#33d6ff"
-                style="--swatch: #33d6ff"
-                aria-label="シアン"
-              ></button>
-              <button
-                type="button"
-                class="swatch"
-                data-accent="#ff5c8a"
-                style="--swatch: #ff5c8a"
-                aria-label="ピンク"
-              ></button>
-              <button
-                type="button"
-                class="swatch"
-                data-accent="#ffb13d"
-                style="--swatch: #ffb13d"
-                aria-label="アンバー"
-              ></button>
-              <button
-                type="button"
-                class="swatch"
-                data-accent="#3ddc97"
-                style="--swatch: #3ddc97"
-                aria-label="グリーン"
-              ></button>
-              <button
-                type="button"
-                class="swatch"
-                data-accent="#ff6b4a"
-                style="--swatch: #ff6b4a"
-                aria-label="コーラル"
-              ></button>
-              <input type="color" id="accent-custom" class="color-input" value="#7c5cff" title="色を指定" />
-            </div>
-          </div>
-
-          <div class="field">
-            <span class="field__label" id="background-label">背景</span>
-            <div class="segmented" role="radiogroup" aria-labelledby="background-label">
-              <label class="segmented__option">
-                <input type="radio" name="background-mode" value="aurora" />
-                <span>オーロラ</span>
-              </label>
-              <label class="segmented__option">
-                <input type="radio" name="background-mode" value="image" />
-                <span>画像</span>
-              </label>
-              <label class="segmented__option">
-                <input type="radio" name="background-mode" value="none" />
-                <span>なし</span>
-              </label>
-            </div>
-          </div>
-
-          <div class="field" data-requires="image">
-            <label class="field__label" for="bg-file">背景画像</label>
-            <div class="row">
-              <input type="file" id="bg-file" accept="image/*" class="file-input" />
-              <button type="button" class="button button--ghost" id="bg-remove">削除</button>
-            </div>
-            <input type="url" id="bg-url" class="text-input" placeholder="または画像URL" />
-          </div>
-
-          <div class="field" data-requires="image">
-            <label class="field__label" for="bg-blur">ぼかし <output id="bg-blur-out">0px</output></label>
-            <input type="range" id="bg-blur" min="0" max="24" step="1" />
           </div>
         </section>
 
@@ -1155,25 +795,9 @@
         <section class="field-group">
           <h3>接続</h3>
           <p class="field__hint">
-            Ultraviolet v3 は bare-mux 経由でつながります。接続先は「自分で入れた URL → この配信が持つサーバー →
-            公開リレー」の順に試して、最初に応答したところを使います。今の状態は下の各行に出ます。
+            Ultraviolet v3 の Service Worker が Bare v3
+            サーバーへ直接問い合わせます。空欄ならこの配信が持つサーバーを使います。
           </p>
-
-          <div class="field">
-            <label class="field__label" for="wisp-url">Wisp サーバー URL</label>
-            <div class="row">
-              <input
-                type="url"
-                id="wisp-url"
-                class="text-input"
-                placeholder="wss://your-server.example/wisp/"
-                spellcheck="false"
-                autocomplete="off"
-              />
-              <button type="button" class="button button--ghost" id="wisp-test">接続テスト</button>
-            </div>
-            <p class="field__hint" id="wisp-status" role="status" aria-live="polite">未設定</p>
-          </div>
 
           <div class="field">
             <label class="field__label" for="bare-url">Bare サーバー URL</label>
@@ -1186,67 +810,9 @@
                 spellcheck="false"
                 autocomplete="off"
               />
-              <button type="button" class="button button--ghost" id="bare-test">接続テスト</button>
+              <button type="button" class="button" id="bare-test">接続テスト</button>
             </div>
             <p class="field__hint" id="bare-status" role="status" aria-live="polite">未設定</p>
-          </div>
-
-          <div class="field field--row">
-            <label class="field__label" for="relays-toggle">自前でつながらないときは公開リレーを使う</label>
-            <input type="checkbox" id="relays-toggle" class="switch" role="switch" />
-          </div>
-          <p class="field__hint">
-            公開リレーは第三者が動かす Wisp サーバーです。Vercel
-            のような静的配信でも自前サーバーなしで使えるようになりますが、
-            通信はそのサーバーを経由します。オフにすると自分のサーバーだけで接続します。
-          </p>
-        </section>
-
-        <section class="field-group">
-          <h3>タブ偽装</h3>
-          <p class="field__hint">タブのタイトルとアイコンを別のサイトのように見せかけます。</p>
-
-          <div class="field">
-            <label class="field__label" for="cloak-preset">プリセット</label>
-            <select id="cloak-preset" class="select"></select>
-          </div>
-
-          <div class="field" data-requires-cloak="custom">
-            <label class="field__label" for="cloak-title">タイトル</label>
-            <input type="text" id="cloak-title" class="text-input" placeholder="例: ドキュメント" />
-          </div>
-
-          <div class="field" data-requires-cloak="custom">
-            <label class="field__label" for="cloak-icon">アイコンURL</label>
-            <input type="url" id="cloak-icon" class="text-input" placeholder="https://example.com/favicon.ico" />
-          </div>
-
-          <div class="field field--row">
-            <label class="field__label" for="cloak-on-blur">別のタブに移動したら偽装</label>
-            <input type="checkbox" id="cloak-on-blur" class="switch" role="switch" />
-          </div>
-
-          <div class="field">
-            <span class="field__label" id="panic-label">パニックキー</span>
-            <div class="row">
-              <button type="button" id="panic-key" class="button button--ghost" aria-describedby="panic-label">
-                キーを押して設定
-              </button>
-              <button type="button" class="button button--ghost" id="panic-key-clear">解除</button>
-            </div>
-          </div>
-
-          <div class="field">
-            <label class="field__label" for="cloak-action">パニックキーの動作</label>
-            <select id="cloak-action" class="select">
-              <option value="cloak">偽装するだけ</option>
-              <option value="redirect">偽装して偽のサイトへ移動</option>
-            </select>
-          </div>
-
-          <div class="field" data-requires-action="redirect">
-            <label class="field__label" for="cloak-url">移動先URL</label>
-            <input type="url" id="cloak-url" class="text-input" placeholder="https://classroom.google.com/" />
           </div>
         </section>
 

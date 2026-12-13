@@ -1,16 +1,10 @@
 /*global UVServiceWorker,__uv$config*/
 /*
- * Service worker entry (Ultraviolet v3).
+ * Service worker entry (Ultraviolet v3, lite build).
  *
- * v3 does not carry a Bare endpoint in its config. Every request that belongs to
- * the proxy is handed to bare-mux, whose SharedWorker holds the transport the
- * page installed — Wisp + libcurl, or an HTTP Bare server. So all this file has
- * to decide is which requests belong to the proxy.
- *
- * An HTTP Bare endpoint is handled here directly instead of through bare-mux:
- * the bare-mux path borrows a MessagePort from an open window, so it stalls
- * whenever the app page is gone, and media (Range) requests through the
- * SharedWorker were hanging as well. Wisp stays on bare-mux.
+ * Every proxied request is answered by an HTTP Bare v3 server directly from
+ * this worker. There is no bare-mux SharedWorker and no Wisp transport, so the
+ * worker does not depend on an open page to keep a connection alive.
  */
 importScripts('/uv/uv.bundle.js');
 importScripts('/uv/uv.config.js');
@@ -19,10 +13,7 @@ importScripts('/uv/direct-bare.js');
 
 const CONFIG_KEY = 'transport';
 
-// --- Transport selection ---
-
 let direct = null;
-let swBareMux = null;
 
 function applyTransportConfig(config) {
   direct =
@@ -63,15 +54,46 @@ async function writeTransportConfig(config) {
 }
 
 const uv = new UVServiceWorker();
-swBareMux = uv.bareClient;
+
+// This build has no transport that can carry a WebSocket upgrade. Fail fast so
+// a site sees `error`/`close` instead of a socket that never connects.
+class UnsupportedWebSocket extends EventTarget {
+  constructor(url) {
+    super();
+    this.url = String(url);
+    this.protocol = '';
+    this.readyState = 3;
+    this.binaryType = 'arraybuffer';
+    queueMicrotask(() => {
+      this.dispatchEvent(new Event('error'));
+      this.dispatchEvent(
+        new CloseEvent('close', {
+          code: 1006,
+          reason: 'WebSocket is not supported in this build.',
+          wasClean: false,
+        }),
+      );
+    });
+  }
+
+  send() {}
+  close() {}
+}
+
 uv.bareClient = {
   fetch(url, init) {
-    return direct ? direct.fetch(url, init) : swBareMux.fetch(url, init);
+    if (!direct) return Promise.reject(new Error('The Bare endpoint is not configured.'));
+    return direct.fetch(url, init);
   },
-  createWebSocket(...args) {
-    return swBareMux.createWebSocket(...args);
+  // Kept for Ultraviolet's client, which expects this shape synchronously.
+  createWebSocket(url) {
+    return new UnsupportedWebSocket(url);
   },
 };
+
+// A restored proxied tab can issue requests before the page has posted its
+// transport again, so the handler waits for the stored config once.
+const configReady = readTransportConfig().then(applyTransportConfig);
 
 self.addEventListener('message', (event) => {
   if (event.data?.type !== 'light-url-transport') return;
@@ -79,8 +101,6 @@ self.addEventListener('message', (event) => {
   void writeTransportConfig(event.data);
   event.ports?.[0]?.postMessage({ ok: true });
 });
-
-void readTransportConfig().then(applyTransportConfig);
 
 // --- Routing ---
 
@@ -123,13 +143,32 @@ function directResponse(event) {
   return null;
 }
 
-async function handleRequest(event) {
-  if (uv.route(event)) {
-    const redirect = directResponse(event);
-    if (redirect) return redirect;
-    return await uv.fetch(event);
+function unavailableResponse(event) {
+  if (event.request.destination === 'document' || event.request.destination === 'iframe') {
+    return new Response(
+      '<!doctype html><meta charset="utf-8"><title>Bare 未設定</title>' +
+        '<body style="font-family:system-ui;padding:3rem;text-align:center">' +
+        '<h1>接続先がありません</h1><p>Light-URL の設定 → 接続 で Bare サーバーを指定してください。</p>',
+      {
+        status: 503,
+        headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
+      },
+    );
   }
-  return await fetch(event.request);
+  return new Response(null, { status: 503, statusText: 'Bare endpoint not configured' });
+}
+
+async function handleRequest(event) {
+  await configReady;
+
+  if (!uv.route(event)) {
+    return await fetch(event.request);
+  }
+
+  const redirect = directResponse(event);
+  if (redirect) return redirect;
+  if (!direct) return unavailableResponse(event);
+  return await uv.fetch(event);
 }
 
 self.addEventListener('fetch', (event) => {
