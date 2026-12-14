@@ -1,8 +1,6 @@
 /*global Ultraviolet*/
 // Ultraviolet v3 has no `bare` endpoint in this config: the service worker
 // answers proxied requests with its own Bare v3 client (public/uv/direct-bare.js).
-// The page-side handler still ships its own BareClient for WebSockets, which the
-// lite build fails fast on.
 self.__uv$config = {
   prefix: '/uv/service/',
   encodeUrl: Ultraviolet.codec.xor.encode,
@@ -13,6 +11,48 @@ self.__uv$config = {
   config: '/uv/uv.config.js',
   sw: '/uv/uv.sw.js',
 };
+
+// The bundled Ultraviolet.BareClient is bare-mux: constructing it without a
+// bare-mux worker path throws, and uv.handler.js rethrows before installing any
+// page hooks. The service worker answers requests itself, so replace the class
+// with a stub that builds synchronously and fails WebSockets fast.
+(function patchBareClient(UV) {
+  if (!UV || UV.__lightUrlBareClient) return;
+
+  class UnsupportedWebSocket extends EventTarget {
+    constructor(url) {
+      super();
+      this.url = String(url);
+      this.protocol = '';
+      this.readyState = 3;
+      this.binaryType = 'arraybuffer';
+      queueMicrotask(() => {
+        this.dispatchEvent(new Event('error'));
+        this.dispatchEvent(
+          new CloseEvent('close', {
+            code: 1006,
+            reason: 'WebSocket is not supported in this build.',
+            wasClean: false,
+          }),
+        );
+      });
+    }
+
+    send() {}
+    close() {}
+  }
+
+  class DirectBareClient {
+    createWebSocket(url) {
+      return new UnsupportedWebSocket(url);
+    }
+    fetch() {
+      return Promise.reject(new Error('Proxied requests are answered by the service worker.'));
+    }
+  }
+  DirectBareClient.__lightUrlBareClient = true;
+  UV.BareClient = DirectBareClient;
+})(self.Ultraviolet);
 
 // UV dispatches WebSocket events as `onopen(event)` on an internal record, so
 // handlers see the record as `this`. Sites like slither.io call `this.close()`

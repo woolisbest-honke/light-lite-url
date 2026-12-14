@@ -1173,6 +1173,60 @@ describe('lite build contract', () => {
     assert.equal(fs.existsSync(path.join(publicDir, 'bare-transport.js')), false);
   });
 
+  test('uv.config.js swaps the bare-mux BareClient for a synchronous stub', async () => {
+    class FakeEvent {
+      constructor(type) {
+        this.type = type;
+      }
+    }
+    class FakeCloseEvent extends FakeEvent {
+      constructor(type, init = {}) {
+        super(type);
+        Object.assign(this, init);
+      }
+    }
+    class FakeEventTarget {
+      constructor() {
+        this.listeners = new Map();
+      }
+      addEventListener(type, listener) {
+        if (!this.listeners.has(type)) this.listeners.set(type, []);
+        this.listeners.get(type).push(listener);
+      }
+      dispatchEvent(event) {
+        for (const listener of this.listeners.get(event.type) ?? []) listener(event);
+        return true;
+      }
+    }
+    const sandbox = {
+      Ultraviolet: { codec: { xor: { encode: String, decode: String } } },
+      EventTarget: FakeEventTarget,
+      Event: FakeEvent,
+      CloseEvent: FakeCloseEvent,
+      queueMicrotask,
+      console,
+    };
+    sandbox.self = sandbox;
+    vm.runInNewContext(uvConfigSource, sandbox);
+
+    const BareClient = sandbox.Ultraviolet.BareClient;
+    assert.notEqual(BareClient, undefined);
+    // Constructing the bundled class needs bare-mux's localStorage path and throws.
+    const client = new BareClient();
+    const socket = client.createWebSocket('wss://example.test/socket');
+    assert.equal(socket.readyState, 3);
+
+    const events = [];
+    socket.addEventListener('error', (event) => events.push(event.type));
+    socket.addEventListener('close', (event) => events.push(`${event.type}:${event.code}`));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.deepEqual(events, ['error', 'close:1006']);
+    socket.send('ignored');
+    socket.close();
+
+    await assert.rejects(client.fetch('https://example.test/'), /service worker/i);
+  });
+
   test('the package ships only Bare dependencies', () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(here, 'package.json'), 'utf8'));
     assert.equal(pkg.version, '3.0.0');
